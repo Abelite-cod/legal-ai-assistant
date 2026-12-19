@@ -13,11 +13,11 @@ def get_db():
         db.close()
 
 
-def get_or_create_conversation(session_id: str, db):
-    conversation = db.query(Conversation).filter_by(session_id=session_id).first()
+def get_or_create_conversation(session_id: str, owner_id: str, db):
+    conversation = db.query(Conversation).filter_by(session_id=session_id, owner_id=owner_id).first()
 
     if not conversation:
-        conversation = Conversation(session_id=session_id)
+        conversation = Conversation(session_id=session_id, owner_id=owner_id)
         db.add(conversation)
         db.commit()
         db.refresh(conversation)
@@ -25,9 +25,11 @@ def get_or_create_conversation(session_id: str, db):
     return conversation
 
 
-def get_history(session_id: str):
+def get_history(session_id: str, owner_id: str):
     with get_db() as db:
-        conversation = get_or_create_conversation(session_id, db)
+        conversation = db.query(Conversation).filter_by(session_id=session_id, owner_id=owner_id).first()
+        if conversation is None:
+            return []
 
         messages = (
             db.query(Message)
@@ -39,9 +41,9 @@ def get_history(session_id: str):
         return [{"role": m.role, "content": m.content} for m in messages]
 
 
-def add_message(session_id: str, role: str, content: str):
+def add_message(session_id: str, owner_id: str, role: str, content: str):
     with get_db() as db:
-        conversation = get_or_create_conversation(session_id, db)
+        conversation = get_or_create_conversation(session_id, owner_id, db)
 
         message = Message(
             conversation_id=conversation.id,
@@ -53,10 +55,10 @@ def add_message(session_id: str, role: str, content: str):
         db.commit()
 
 
-def get_all_sessions():
+def get_all_sessions(owner_id: str):
     """Return a list of all session IDs with message counts."""
     with get_db() as db:
-        conversations = db.query(Conversation).order_by(Conversation.created_at.desc()).all()
+        conversations = db.query(Conversation).filter_by(owner_id=owner_id).order_by(Conversation.created_at.desc()).all()
         result = []
         for conv in conversations:
             count = db.query(Message).filter_by(conversation_id=conv.id).count()
@@ -68,10 +70,10 @@ def get_all_sessions():
         return result
 
 
-def delete_session(session_id: str) -> bool:
+def delete_session(session_id: str, owner_id: str) -> bool:
     """Delete a conversation and all its messages. Returns True if found and deleted."""
     with get_db() as db:
-        conversation = db.query(Conversation).filter_by(session_id=session_id).first()
+        conversation = db.query(Conversation).filter_by(session_id=session_id, owner_id=owner_id).first()
         if not conversation:
             return False
         db.query(Message).filter_by(conversation_id=conversation.id).delete()

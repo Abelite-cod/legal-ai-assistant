@@ -30,6 +30,7 @@ ENV/
 
 # Local data (will be created fresh on Railway)
 
+data/
 chroma_db/
 pdfs/
 _.db

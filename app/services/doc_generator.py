@@ -18,7 +18,7 @@ DOCUMENT_TYPES = [
 ]
 
 GENERATOR_SYSTEM_PROMPT = """You are a senior legal document drafter.
-Generate professional, legally sound documents based on the details provided.
+Draft a preliminary template based on the details provided. Do not claim the document is legally sound or compliant with current law.
 Use clear, plain English. Structure the document properly with numbered clauses.
 Do not use markdown symbols like ** or #.
 Always include a disclaimer at the end that this is a template and professional legal advice should be sought."""
@@ -43,6 +43,7 @@ Requirements:
 - Include all standard clauses for this document type
 - Fill in placeholders like [PARTY NAME], [DATE], [ADDRESS] where specific info is not provided
 - Make it professional and legally sound
+- Do not invent statutory citations or claim compliance with current law. Mark jurisdiction-specific provisions for lawyer review.
 - End with a disclaimer that this is a template
 
 Generate the complete document now:

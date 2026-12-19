@@ -1,6 +1,6 @@
-import os
 from fastapi import APIRouter, UploadFile, File, Depends, HTTPException
 from fastapi.responses import JSONResponse, StreamingResponse
+from pydantic import BaseModel, Field, field_validator
 from app.models.schemas import (
     AskRequest, AskResponse,
     AnalyseRequest, AnalyseResponse,
@@ -13,14 +13,85 @@ from app.services.doc_generator import generate_legal_document, DOCUMENT_TYPES
 from app.storage.vector_db import load_vectorstore
 from app.services.context_builder import build_context
 from app.utils.session_manager import get_history, add_message, get_all_sessions, delete_session
+from app.utils.auth import current_user, register_user, login_user
+from app.models.db_models import User
+from app.models.db_models import LegalDocument
+from app.db import SessionLocal
+from pathlib import Path
 import json
 
 router = APIRouter()
 rag_service = GeminiRAGService()
 
 
+class AuthPayload(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=1, max_length=1024)
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, value):
+        value = value.strip()
+        if "@" not in value or value.startswith("@") or value.endswith("@"):
+            raise ValueError("A valid email address is required.")
+        return value
+
+
+@router.post("/auth/register")
+async def auth_register(payload: AuthPayload):
+    return register_user(payload.email, payload.password)
+
+
+@router.post("/auth/login")
+async def auth_login(payload: AuthPayload):
+    return login_user(payload.email, payload.password)
+
+
 def get_rag_service():
     return rag_service
+
+
+def ensure_owned_document(document_id: str | None, user_id: str):
+    if not document_id:
+        return
+    db = SessionLocal()
+    try:
+        if not db.query(LegalDocument.id).filter_by(id=document_id, owner_id=user_id).first():
+            raise HTTPException(404, "Document not found.")
+    finally:
+        db.close()
+
+
+@router.get("/documents")
+async def list_documents(user: User = Depends(current_user)):
+    db = SessionLocal()
+    try:
+        rows = db.query(LegalDocument).filter_by(owner_id=user.id).order_by(LegalDocument.created_at.desc()).all()
+        return {"documents": [{"id": d.id, "filename": d.filename, "status": d.status,
+                               "created_at": d.created_at.isoformat()} for d in rows]}
+    finally:
+        db.close()
+
+
+@router.delete("/documents/{document_id}")
+async def remove_document(document_id: str, user: User = Depends(current_user)):
+    db = SessionLocal()
+    try:
+        doc = db.query(LegalDocument).filter_by(id=document_id, owner_id=user.id).first()
+        if doc is None:
+            raise HTTPException(404, "Document not found.")
+        vectorstore = rag_service._get_vectorstore()
+        if vectorstore is not None:
+            vectorstore._collection.delete(where={"$and": [{"document_id": doc.id}, {"owner_id": user.id}]})
+        Path(doc.storage_path).unlink(missing_ok=True)
+        db.delete(doc)
+        db.commit()
+        rag_service.cache.clear()
+        from app.services.retriever import reset_bm25
+        reset_bm25()
+        return {"status": "deleted", "document_id": document_id}
+    finally:
+        db.close()
 
 
 # ─────────────────────────────────────────
@@ -28,14 +99,7 @@ def get_rag_service():
 # ─────────────────────────────────────────
 @router.get("/health")
 async def health_check():
-    api_key_set = bool(os.getenv("GOOGLE_API_KEY"))
-    vectorstore_ready = rag_service.vectorstore is not None
-    return {
-        "status": "ok",
-        "google_api_key_set": api_key_set,
-        "vectorstore_ready": vectorstore_ready,
-        "model": "gemini-flash-lite-latest"
-    }
+    return {"status": "ok"}
 
 
 # ─────────────────────────────────────────
@@ -60,16 +124,20 @@ async def list_document_types():
 @router.post("/upload_pdf")
 async def upload_pdf(
     file: UploadFile = File(...),
-    rag_service: GeminiRAGService = Depends(get_rag_service)
+    rag_service: GeminiRAGService = Depends(get_rag_service),
+    user: User = Depends(current_user)
 ):
-    if not file.filename.lower().endswith(".pdf"):
+    if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Only PDF files are supported.")
 
-    file_location = await rag_service.upload_pdf(file)
+    try:
+        indexed = await rag_service.upload_pdf(file, user.id)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
     return {
         "status": "success",
-        "filename": file.filename,
-        "file_location": file_location,
+        "document_id": indexed["id"],
+        "filename": indexed["filename"],
         "message": "Document indexed. You can now ask questions, analyse risks, or generate documents."
     }
 
@@ -80,7 +148,8 @@ async def upload_pdf(
 @router.post("/ask", response_model=AskResponse)
 async def ask_endpoint(
     request: AskRequest,
-    rag_service: GeminiRAGService = Depends(get_rag_service)
+    rag_service: GeminiRAGService = Depends(get_rag_service),
+    user: User = Depends(current_user)
 ):
     session_id = request.session_id
     question = request.question.strip()
@@ -88,15 +157,18 @@ async def ask_endpoint(
 
     if not session_id or not question:
         raise HTTPException(status_code=400, detail="Missing session_id or question.")
+    ensure_owned_document(request.document_id, user.id)
 
-    history = get_history(session_id)[-6:]
-    add_message(session_id, "user", question)
+    history = get_history(session_id, user.id)[-6:]
+    add_message(session_id, user.id, "user", question)
 
     try:
         result = await rag_service.ask_question(
             question=question,
             history=history,
-            jurisdiction=jurisdiction
+            jurisdiction=jurisdiction,
+            owner_id=user.id,
+            document_id=request.document_id
         )
     except RuntimeError as e:
         raise HTTPException(status_code=503, detail=str(e))
@@ -106,7 +178,7 @@ async def ask_endpoint(
             raise HTTPException(status_code=429, detail="Rate limited. Please wait and try again.")
         raise HTTPException(status_code=500, detail="An unexpected error occurred.")
 
-    add_message(session_id, "assistant", result["answer"])
+    add_message(session_id, user.id, "assistant", result["answer"])
     return result
 
 
@@ -116,7 +188,8 @@ async def ask_endpoint(
 @router.post("/ask/stream")
 async def ask_stream(
     request: AskRequest,
-    rag_service: GeminiRAGService = Depends(get_rag_service)
+    rag_service: GeminiRAGService = Depends(get_rag_service),
+    user: User = Depends(current_user)
 ):
     session_id = request.session_id
     question = request.question.strip()
@@ -124,23 +197,30 @@ async def ask_stream(
 
     if not session_id or not question:
         raise HTTPException(status_code=400, detail="Missing session_id or question.")
+    ensure_owned_document(request.document_id, user.id)
 
-    history = get_history(session_id)[-6:]
-    add_message(session_id, "user", question)
+    history = get_history(session_id, user.id)[-6:]
+    add_message(session_id, user.id, "user", question)
 
     async def event_stream():
         full_answer = ""
+        sources = []
         try:
             async for chunk in rag_service.ask_question_stream(
                 question=question,
                 history=history,
-                jurisdiction=jurisdiction
+                jurisdiction=jurisdiction,
+                owner_id=user.id,
+                document_id=request.document_id
             ):
+                if chunk.startswith("\n\nSources: "):
+                    sources = [item.strip() for item in chunk.split(": ", 1)[1].split("; ") if item.strip()]
+                    continue
                 full_answer += chunk
                 yield f"data: {json.dumps({'chunk': chunk})}\n\n"
 
-            yield f"data: {json.dumps({'done': True, 'sources': []})}\n\n"
-            add_message(session_id, "assistant", full_answer)
+            yield f"data: {json.dumps({'done': True, 'sources': sources})}\n\n"
+            add_message(session_id, user.id, "assistant", full_answer)
 
         except Exception as e:
             err = str(e)
@@ -162,7 +242,8 @@ async def ask_stream(
 @router.post("/analyse")
 async def analyse_contract(
     request: AnalyseRequest,
-    rag_service: GeminiRAGService = Depends(get_rag_service)
+    rag_service: GeminiRAGService = Depends(get_rag_service),
+    user: User = Depends(current_user)
 ):
     """Analyse the uploaded document for risky clauses."""
     vs = rag_service._get_vectorstore()
@@ -171,12 +252,16 @@ async def analyse_contract(
 
     try:
         # Get all document content for analysis
-        data = vs.get()
+        scope = {"owner_id": user.id}
+        if request.document_id:
+            ensure_owned_document(request.document_id, user.id)
+            scope = {"$and": [{"owner_id": user.id}, {"document_id": request.document_id}]}
+        data = vs.get(where=scope)
         if not data.get("documents"):
             raise HTTPException(status_code=400, detail="Document is empty or could not be read.")
 
-        # Use first 6000 chars for analysis (enough for risk detection)
-        full_text = "\n".join(data["documents"])[:6000]
+        # Bound cost while scanning multiple windows across the selected document.
+        full_text = "\n".join(data["documents"])[:60000]
 
         result = analyse_contract_risks(
             llm=rag_service.llm,
@@ -191,7 +276,7 @@ async def analyse_contract(
         if high_risks:
             summary_msg += f" including {len(high_risks)} HIGH risk clause(s)"
         summary_msg += f". Jurisdiction: {result['jurisdiction']}."
-        add_message(request.session_id, "assistant", summary_msg)
+        add_message(request.session_id, user.id, "assistant", summary_msg)
 
         return result
 
@@ -201,7 +286,7 @@ async def analyse_contract(
         err = str(e)
         if "429" in err or "RESOURCE_EXHAUSTED" in err:
             raise HTTPException(status_code=429, detail="Rate limited. Please wait and try again.")
-        raise HTTPException(status_code=500, detail=f"Analysis failed: {err[:200]}")
+        raise HTTPException(status_code=500, detail="Analysis failed unexpectedly. Please try again.")
 
 
 # ─────────────────────────────────────────
@@ -210,11 +295,16 @@ async def analyse_contract(
 @router.post("/generate")
 async def generate_document(
     request: GenerateRequest,
-    rag_service: GeminiRAGService = Depends(get_rag_service)
+    rag_service: GeminiRAGService = Depends(get_rag_service),
+    user: User = Depends(current_user)
 ):
     """Generate a legal document from a template."""
     if not request.document_type or not request.details:
         raise HTTPException(status_code=400, detail="document_type and details are required.")
+    if request.document_type not in DOCUMENT_TYPES:
+        raise HTTPException(status_code=422, detail="Unsupported document type.")
+    if request.jurisdiction not in JURISDICTIONS:
+        raise HTTPException(status_code=422, detail="Unsupported jurisdiction.")
 
     try:
         document = generate_legal_document(
@@ -225,7 +315,7 @@ async def generate_document(
         )
 
         add_message(
-            request.session_id,
+            request.session_id, user.id,
             "assistant",
             f"Generated {request.document_type} ({request.jurisdiction}). Document is ready to copy or download."
         )
@@ -240,21 +330,21 @@ async def generate_document(
         err = str(e)
         if "429" in err or "RESOURCE_EXHAUSTED" in err:
             raise HTTPException(status_code=429, detail="Rate limited. Please wait and try again.")
-        raise HTTPException(status_code=500, detail=f"Generation failed: {err[:200]}")
+        raise HTTPException(status_code=500, detail="Generation failed unexpectedly. Please try again.")
 
 
 # ─────────────────────────────────────────
 # SESSIONS
 # ─────────────────────────────────────────
 @router.get("/sessions")
-async def list_sessions():
-    sessions = get_all_sessions()
+async def list_sessions(user: User = Depends(current_user)):
+    sessions = get_all_sessions(user.id)
     return {"sessions": sessions, "total": len(sessions)}
 
 
 @router.delete("/sessions/{session_id}")
-async def remove_session(session_id: str):
-    deleted = delete_session(session_id)
+async def remove_session(session_id: str, user: User = Depends(current_user)):
+    deleted = delete_session(session_id, user.id)
     if not deleted:
         raise HTTPException(status_code=404, detail=f"Session '{session_id}' not found.")
     return {"status": "deleted", "session_id": session_id}

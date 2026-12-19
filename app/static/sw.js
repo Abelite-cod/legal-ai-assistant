@@ -1,7 +1,7 @@
 // Legal AI Assistant — Service Worker
 // Provides offline shell + caches static assets for app-like experience
 
-const CACHE_NAME = "legal-ai-v1";
+const CACHE_NAME = "legal-ai-v2";
 const STATIC_ASSETS = ["/", "/static/manifest.json"];
 
 // Install: cache the app shell
@@ -27,9 +27,13 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
 
   // Always go to network for API endpoints
-  if (url.pathname.startsWith("/ask") ||
+  if (event.request.method !== "GET" ||
+      url.pathname.startsWith("/auth/") ||
+      url.pathname.startsWith("/ask") ||
       url.pathname.startsWith("/upload_pdf") ||
       url.pathname.startsWith("/sessions") ||
+      url.pathname.startsWith("/analyse") ||
+      url.pathname.startsWith("/generate") ||
       url.pathname.startsWith("/health")) {
     event.respondWith(fetch(event.request));
     return;

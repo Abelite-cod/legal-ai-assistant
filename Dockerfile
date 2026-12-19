@@ -27,7 +27,7 @@ print('Models cached.')"
 COPY . .
 
 # Create required directories
-RUN mkdir -p pdfs chroma_db
+RUN mkdir -p /app/data/pdfs /app/data/chroma_db
 
 # Expose port
 EXPOSE 8000

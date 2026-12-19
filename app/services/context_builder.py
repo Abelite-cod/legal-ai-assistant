@@ -12,6 +12,9 @@ def build_context(docs, max_chars=2000):
 
         meta = doc.metadata or {}
         page = meta.get("page", "Unknown")
-        sources.append(f"Page {page}")
+        name = meta.get("source_name", "Uploaded document")
+        label = f"{name} — page {int(page) + 1 if isinstance(page, int) else page}"
+        sources.append(label)
+        context += f"[Source: {label}]\n"
 
-    return context.strip(), list(set(sources))
+    return context.strip(), list(dict.fromkeys(sources))

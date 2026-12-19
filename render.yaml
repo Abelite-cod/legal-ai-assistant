@@ -11,8 +11,17 @@ services:
       - key: GOOGLE_API_KEY
         sync: false          # You will paste the value in the Render dashboard
 
+      - key: AUTH_SECRET_KEY
+        generateValue: true
+
+      - key: DATA_DIR
+        value: /app/data
+
+      - key: CORS_ORIGINS
+        value: https://legal-ai-assistant-kmk3.onrender.com
+
       - key: DATABASE_URL
-        value: sqlite:///./legal_ai.db   # swap for a Render PostgreSQL URL if you add a DB
+        value: sqlite:////app/data/legal_ai.db
 
       - key: PORT
         value: 8000

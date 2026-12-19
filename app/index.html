@@ -761,6 +761,66 @@ body {
   }
 }
 </style>
+<style>
+/* Premium legal workspace theme */
+:root {
+  --bg: #f5f6f8;
+  --surface: #ffffff;
+  --surface2: #f1f3f5;
+  --border: #e3e6e8;
+  --text: #17252a;
+  --muted: #748187;
+  --accent: #176b5b;
+  --accent2: #0d5147;
+  --user-bubble: #e7f1ed;
+  --bot-bubble: transparent;
+  --success: #16805f;
+  --danger: #bd5148;
+}
+body { background: var(--bg); color: var(--text); }
+.top-bar { min-height: 74px; padding: 12px clamp(16px, 4vw, 48px); background: rgba(255,255,255,.94); border-color: var(--border); box-shadow: 0 1px 3px rgba(20,40,36,.04); }
+.app-title { font-family: Georgia, 'Times New Roman', serif; font-size: 20px; letter-spacing: -.025em; color: #173a33; }
+.app-subtitle { font-size: 12px; color: #718078; }
+.menu-btn { color: #31534b; }
+.new-chat-btn { background: #176b5b; border-radius: 9px; padding: 10px 16px; box-shadow: 0 3px 10px rgba(23,107,91,.16); }
+.new-chat-btn:hover { opacity: 1; background: #0d5147; }
+.doc-pill { background: #e8f4ef; border-color: #cce5da; color: #176b5b; }
+.chat-area { width: min(100%, 920px); margin: 0 auto; padding: 28px clamp(16px, 4vw, 40px) 20px; }
+.welcome h1, .welcome h2 { color: #173a33; font-family: Georgia, 'Times New Roman', serif; letter-spacing: -.03em; }
+.welcome p { color: #718078; }
+.quick-action { background: #fff; border: 1px solid #e1e7e3; border-radius: 12px; box-shadow: 0 2px 8px rgba(29,58,49,.035); transition: .18s ease; }
+.quick-action:hover { border-color: #9fc7b8; transform: translateY(-2px); box-shadow: 0 8px 22px rgba(29,58,49,.08); }
+.bottom-area { width: min(100%, 920px); margin: 0 auto; padding: 12px clamp(16px, 4vw, 40px) calc(14px + var(--safe-bottom)); background: linear-gradient(transparent, var(--bg) 18%); }
+.input-row { background: #fff; border: 1px solid #dce4df; border-radius: 16px; box-shadow: 0 8px 28px rgba(28,54,47,.08); }
+.input-row:focus-within { border-color: #80b3a2; box-shadow: 0 0 0 3px rgba(23,107,91,.08), 0 8px 28px rgba(28,54,47,.08); }
+.msg-input { color: var(--text); }
+.msg-input::placeholder { color: #95a19c; }
+.send-btn { background: #176b5b; border-radius: 11px; }
+.send-btn:hover:not(:disabled) { background: #0d5147; }
+.plus-btn { color: #41635a; }
+.drawer { background: #fff; border-color: var(--border); box-shadow: 12px 0 40px rgba(25,45,38,.12); }
+.drawer-header { border-color: var(--border); }
+.drawer-title { color: #173a33; font-family: Georgia, 'Times New Roman', serif; font-size: 17px; }
+.session-item.active { background: #e8f2ee; color: #174c40; }
+.session-item:hover { background: #f2f6f4; color: #1c3d34; }
+.overlay { background: rgba(20,35,31,.32); }
+.modal { background: #fff; border: 1px solid #e2e8e4; box-shadow: 0 24px 80px rgba(20,40,34,.2); }
+.modal-header { border-color: var(--border); }
+.modal-title { color: #173a33; font-family: Georgia, 'Times New Roman', serif; }
+.modal-btn.primary { background: #176b5b; }
+.modal-btn.primary:hover { background: #0d5147; }
+.attach-popup { background: #fff; border: 1px solid var(--border); box-shadow: 0 16px 40px rgba(26,48,40,.14); }
+.attach-option:hover { background: #f3f7f5; }
+.upload-bar.success { color: #176b5b; background: #e8f4ef; }
+.msg { line-height: 1.72; }
+.sources-tag { color: #176b5b; background: #e8f4ef; border-color: #d0e7dc; }
+@media (max-width: 767px) {
+  .top-bar { min-height: 64px; padding-left: 12px; padding-right: 12px; }
+  .app-title { font-size: 18px; }
+  .new-chat-btn { padding: 9px 12px; font-size: 12px; }
+  .chat-area { padding-top: 18px; }
+}
+</style>
 </head>
 
 <body>
@@ -789,6 +849,11 @@ body {
     </select>
   </div>
 
+  <div style="padding:12px;border-bottom:1px solid var(--border);">
+    <div style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;margin-bottom:8px;">Your documents</div>
+    <div id="documentList" style="display:grid;gap:5px;"></div>
+  </div>
+
   <div class="session-list" id="sessionList"></div>
 
   <!-- Install App button (shown when PWA installable) -->
@@ -815,6 +880,7 @@ body {
     </div>
     <div style="display:flex;align-items:center;gap:8px;">
       <span class="doc-pill" id="docPill">📄 Doc ready</span>
+      <button class="menu-btn" onclick="logout()" title="Sign out" aria-label="Sign out" style="font-size:12px;min-width:auto;padding:8px;">Sign out</button>
       <button class="new-chat-btn" onclick="createNewChat()" title="New chat">✏️ New Chat</button>
     </div>
   </div>
@@ -872,9 +938,24 @@ body {
         </svg>
       </button>
     </div>
+    <div style="text-align:center;color:var(--muted);font-size:11px;padding:8px 6px 0;line-height:1.45;">AI-generated information can be incomplete. It is not legal advice; verify important points with a qualified lawyer.</div>
 
   </div>
 </div><!-- end main-panel -->
+
+<div class="modal-overlay" id="authModal" style="display:flex;z-index:300;">
+  <div class="modal" style="max-width:420px;width:calc(100% - 32px);">
+    <div class="modal-header"><span class="modal-title">Welcome to Legal AI</span></div>
+    <div class="modal-body">
+      <p style="color:var(--muted);font-size:13px;margin-bottom:16px;">Sign in to keep your conversations and documents private to your account.</p>
+      <div class="form-group"><label class="form-label" for="authEmail">Email</label><input id="authEmail" class="form-select" type="email" autocomplete="email" maxlength="254"></div>
+      <div class="form-group"><label class="form-label" for="authPassword">Password</label><input id="authPassword" class="form-select" type="password" autocomplete="current-password" maxlength="1024"></div>
+      <p id="authError" role="alert" style="color:var(--danger);font-size:13px;min-height:18px;"></p>
+      <p style="color:var(--muted);font-size:11px;">New here? <button type="button" onclick="authMode='register';document.getElementById('authSubmit').textContent='Create account';document.getElementById('authPassword').autocomplete='new-password';" style="border:0;background:none;color:var(--accent);cursor:pointer;">Create an account</button></p>
+    </div>
+    <div class="modal-footer"><button class="modal-btn primary" id="authSubmit" onclick="submitAuth()">Sign in</button></div>
+  </div>
+</div>
 
 <script>
 // ── CONFIG ────────────────────────────────────────────────────
@@ -882,11 +963,69 @@ const API_BASE = (window.location.protocol === 'file:')
   ? 'http://localhost:8000'
   : window.location.origin;
 
+let authMode = "login";
+let accessToken = sessionStorage.getItem("legalai_access_token") || "";
+let accountEmail = sessionStorage.getItem("legalai_account_email") || "";
+const chatStorageKey = () => `legalai_v2_${accountEmail || "guest"}`;
+const documentStorageKey = () => `legalai_document_id_${accountEmail || "guest"}`;
+const rawFetch = window.fetch.bind(window);
+window.fetch = async (input, init = {}) => {
+  const headers = new Headers(init.headers || {});
+  if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
+  const response = await rawFetch(input, { ...init, headers });
+  const requestUrl = typeof input === "string" ? input : input.url;
+  if (response.status === 401 && !requestUrl.includes("/auth/")) {
+    accessToken = "";
+    sessionStorage.removeItem("legalai_access_token");
+    document.getElementById("authModal").style.display = "flex";
+  }
+  return response;
+};
+
+async function submitAuth() {
+  const button = document.getElementById("authSubmit");
+  const error = document.getElementById("authError");
+  const email = document.getElementById("authEmail").value.trim();
+  const password = document.getElementById("authPassword").value;
+  button.disabled = true;
+  error.textContent = "";
+  try {
+    const response = await rawFetch(`${API_BASE}/auth/${authMode}`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password })
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.detail || "Could not authenticate.");
+    accessToken = result.access_token;
+    accountEmail = result.email;
+    sessionStorage.setItem("legalai_access_token", accessToken);
+    sessionStorage.setItem("legalai_account_email", accountEmail);
+    window.location.reload();
+  } catch (e) {
+    error.textContent = e.message;
+  } finally { button.disabled = false; }
+}
+
+if (!accessToken) document.getElementById("authModal").style.display = "flex";
+document.getElementById("authPassword").addEventListener("keydown", event => {
+  if (event.key === "Enter") submitAuth();
+});
+
+function logout() {
+  sessionStorage.removeItem("legalai_access_token");
+  sessionStorage.removeItem("legalai_account_email");
+  accessToken = "";
+  accountEmail = "";
+  currentDocumentId = "";
+  window.location.reload();
+}
+
 // ── STATE ─────────────────────────────────────────────────────
-let chats = JSON.parse(localStorage.getItem("legalai_v2") || "{}");
+let chats = JSON.parse(localStorage.getItem(chatStorageKey()) || "{}");
 let currentId = null;
 let busy = false;
 let attachOpen = false;
+let currentDocumentId = sessionStorage.getItem(documentStorageKey()) || "";
 
 // ── INIT ──────────────────────────────────────────────────────
 if (!Object.keys(chats).length) {
@@ -896,6 +1035,7 @@ if (!Object.keys(chats).length) {
   renderSessions();
   renderMessages();
 }
+if (accessToken) refreshDocuments();
 
 // ── DRAWER ────────────────────────────────────────────────────
 function openDrawer() {
@@ -905,6 +1045,51 @@ function openDrawer() {
 function closeDrawer() {
   document.getElementById("drawer").classList.remove("open");
   document.getElementById("overlay").classList.remove("visible");
+}
+
+async function refreshDocuments() {
+  const list = document.getElementById("documentList");
+  if (!list || !accessToken) return;
+  try {
+    const response = await fetch(`${API_BASE}/documents`);
+    if (!response.ok) return;
+    const data = await response.json();
+    list.replaceChildren();
+    for (const doc of data.documents || []) {
+      const row = document.createElement("div");
+      row.style.cssText = "display:flex;align-items:center;gap:4px;";
+      const select = document.createElement("button");
+      select.type = "button";
+      select.textContent = `${currentDocumentId === doc.id ? "✓ " : ""}${doc.filename}`;
+      select.title = doc.filename;
+      select.style.cssText = "flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;background:none;border:0;padding:7px;color:var(--text);cursor:pointer;border-radius:7px;";
+      select.onclick = () => {
+        currentDocumentId = doc.id;
+        sessionStorage.setItem(documentStorageKey(), currentDocumentId);
+        refreshDocuments();
+        closeDrawer();
+      };
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.textContent = "×";
+      remove.title = "Delete document";
+      remove.style.cssText = "border:0;background:none;color:var(--muted);cursor:pointer;font-size:18px;padding:3px 7px;";
+      remove.onclick = async () => {
+        if (!confirm(`Delete ${doc.filename}?`)) return;
+        const result = await fetch(`${API_BASE}/documents/${encodeURIComponent(doc.id)}`, { method: "DELETE" });
+        if (result.ok) {
+          if (currentDocumentId === doc.id) {
+            currentDocumentId = "";
+            sessionStorage.removeItem(documentStorageKey());
+          }
+          refreshDocuments();
+        }
+      };
+      row.append(select, remove);
+      list.appendChild(row);
+    }
+    if (!data.documents?.length) list.textContent = "No documents yet";
+  } catch (_) { list.textContent = "Could not load documents"; }
 }
 
 // ── ATTACH POPUP ──────────────────────────────────────────────
@@ -962,7 +1147,7 @@ async function deleteChat(id, e) {
 }
 
 function save() {
-  localStorage.setItem("legalai_v2", JSON.stringify(chats));
+  localStorage.setItem(chatStorageKey(), JSON.stringify(chats));
 }
 
 function renderSessions() {
@@ -1072,7 +1257,7 @@ function appendMsg(role, text, sources = [], save_ = true) {
     if (sources && sources.length) {
       const src = document.createElement("div");
       src.className = "sources-tag";
-      src.innerHTML = `<span>📄</span><span>Sources: ${sources.join(", ")}</span>`;
+      src.textContent = `📄 Sources: ${sources.join(", ")}`;
       content.appendChild(src);
     }
 
@@ -1140,7 +1325,7 @@ async function sendMessage() {
     const res = await fetch(`${API_BASE}/ask/stream`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ session_id: currentId, question: text, jurisdiction: currentJurisdiction })
+      body: JSON.stringify({ session_id: currentId, question: text, jurisdiction: currentJurisdiction, document_id: currentDocumentId || null })
     });
 
     hideTyping();
@@ -1211,6 +1396,12 @@ async function sendMessage() {
           }
 
           if (payload.done) {
+            if (payload.sources && payload.sources.length) {
+              const sourceTag = document.createElement("div");
+              sourceTag.className = "sources-tag";
+              sourceTag.textContent = `📄 Sources: ${payload.sources.join(", ")}`;
+              content.appendChild(sourceTag);
+            }
             // Save to local storage
             if (currentId) {
               chats[currentId].messages.push({ role: "bot", text: fullText, sources: payload.sources || [] });
@@ -1264,6 +1455,10 @@ async function uploadPDF(file) {
       return;
     }
 
+    const uploaded = await res.json();
+    currentDocumentId = uploaded.document_id;
+    sessionStorage.setItem(documentStorageKey(), currentDocumentId);
+    await refreshDocuments();
     bar.className = "upload-bar success";
     bar.textContent = "✅ " + file.name + " ready";
     pill.classList.add("visible");
@@ -1526,7 +1721,7 @@ async function runRiskAnalysis() {
     const res = await fetch(`${API_BASE}/analyse`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ session_id: currentId, jurisdiction: currentJurisdiction })
+      body: JSON.stringify({ session_id: currentId, jurisdiction: currentJurisdiction, document_id: currentDocumentId || null })
     });
 
     if (!res.ok) {
@@ -1551,13 +1746,14 @@ async function runRiskAnalysis() {
 
 function renderRiskResults(data) {
   const results = document.getElementById("riskResults");
+  const esc = (value) => String(value ?? "").replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[ch]));
 
   if (!data.risks || data.risks.length === 0) {
     results.innerHTML = `
       <div style="text-align:center;padding:20px;color:var(--success);">
         <div style="font-size:32px;margin-bottom:8px;">✅</div>
         <div style="font-weight:600;">No significant risks found</div>
-        <div style="font-size:12px;color:var(--muted);margin-top:4px;">${data.summary}</div>
+        <div style="font-size:12px;color:var(--muted);margin-top:4px;">${esc(data.summary)}</div>
       </div>`;
     return;
   }
@@ -1572,15 +1768,16 @@ function renderRiskResults(data) {
       ${med  ? `<span style="background:rgba(245,158,11,0.15);color:#f59e0b;padding:4px 10px;border-radius:20px;font-size:12px;font-weight:600;">${med} MEDIUM</span>` : ""}
       ${low  ? `<span style="background:rgba(16,185,129,0.15);color:#10b981;padding:4px 10px;border-radius:20px;font-size:12px;font-weight:600;">${low} LOW</span>` : ""}
     </div>
-    <p style="font-size:13px;color:var(--muted);margin-bottom:12px;">${data.summary}</p>`;
+    <p style="font-size:13px;color:var(--muted);margin-bottom:12px;">${esc(data.summary)}</p>`;
 
   for (const risk of data.risks) {
+    const level = ["HIGH", "MEDIUM", "LOW"].includes(risk.level) ? risk.level : "MEDIUM";
     html += `
-      <div class="risk-card ${risk.level}">
-        <div class="risk-level">${risk.level} RISK</div>
-        <div class="risk-type">${risk.clause_type}</div>
-        <div class="risk-explanation">${risk.explanation}</div>
-        ${risk.phrase && risk.phrase !== "N/A" ? `<div class="risk-phrase">"${risk.phrase}"</div>` : ""}
+      <div class="risk-card ${level}">
+        <div class="risk-level">${level} RISK</div>
+        <div class="risk-type">${esc(risk.clause_type)}</div>
+        <div class="risk-explanation">${esc(risk.explanation)}</div>
+        ${risk.phrase && risk.phrase !== "N/A" ? `<div class="risk-phrase">"${esc(risk.phrase)}"</div>` : ""}
       </div>`;
   }
 
