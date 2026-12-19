@@ -1,4 +1,8 @@
 import pytest
+import asyncio
+import io
+import uuid
+from fastapi import UploadFile
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
@@ -7,6 +11,7 @@ from app.models.db_models import Conversation, Message
 from app.models.db_models import User
 from app.models.schemas import AskRequest
 from app.utils import auth, session_manager
+from app.storage import pdf_storage
 
 
 def test_auth_password_hash_and_signed_token(monkeypatch):
@@ -46,6 +51,24 @@ def test_register_and_login_store_only_password_hash(tmp_path, monkeypatch):
 def test_ask_request_rejects_unsupported_jurisdiction():
     with pytest.raises(ValueError):
         AskRequest(session_id="session-a", question="What does this clause mean?", jurisdiction="Atlantis")
+
+
+def test_pdf_upload_uses_generated_owner_scoped_path(tmp_path, monkeypatch):
+    monkeypatch.setattr(pdf_storage, "PDF_DIR", tmp_path / "private-pdfs")
+    owner_id = str(uuid.uuid4())
+    upload = UploadFile(filename="../../private.pdf", file=io.BytesIO(b"%PDF-1.7\nlegal text"))
+    stored = asyncio.run(pdf_storage.store_pdf(upload, owner_id, str(uuid.uuid4())))
+    assert stored.exists()
+    assert stored.parent.name == uuid.UUID(owner_id).hex
+    assert stored.name != "private.pdf"
+
+
+def test_pdf_upload_rejects_invalid_signature_and_cleans_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(pdf_storage, "PDF_DIR", tmp_path / "private-pdfs")
+    upload = UploadFile(filename="fake.pdf", file=io.BytesIO(b"not a pdf"))
+    with pytest.raises(ValueError, match="signature"):
+        asyncio.run(pdf_storage.store_pdf(upload, str(uuid.uuid4()), str(uuid.uuid4())))
+    assert not list((tmp_path / "private-pdfs").rglob("*.pdf"))
 
 
 def test_conversation_history_and_delete_are_owner_scoped(tmp_path, monkeypatch):

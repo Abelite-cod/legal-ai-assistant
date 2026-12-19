@@ -32,4 +32,4 @@ services:
       mountPath: /app/data
       sizeGB: 1
 
-    healthCheckPath: /health
+    healthCheckPath: /ready

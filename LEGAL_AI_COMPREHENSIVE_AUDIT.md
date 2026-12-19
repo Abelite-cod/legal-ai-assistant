@@ -25,6 +25,8 @@ Uploads now create a per-user `LegalDocument` record with generated document ID,
 
 Streaming document Q&A now sends source labels in the SSE completion event, and the browser renders them with safe text nodes. New local `data/` content is excluded from Git and Docker build contexts.
 
+The app also emits privacy-minimized request logs (request ID, route template, method, status, duration; no body, query, or client IP) and has a `/ready` endpoint checking required auth configuration and database connectivity. Docker, Render, and Railway health checks now use readiness. These checks are code-reviewed only; actual deployment health and logs were not exercised.
+
 These flows remain untested. Residual document limitations include no OCR for scanned PDFs, no antivirus scanner, ingestion occurs synchronously, and only the first 60,000 characters are included in risk review. Chroma deletion/cache invalidation and multi-user concurrency need integration tests. Document versioning, downloads, extraction previews, and retention policies remain absent.
 
 The initial feature table and security/deployment sections below describe the state at the time of the original static audit. Read follow-up sections as the subsequent implementation delta. No automated tests have been run.
