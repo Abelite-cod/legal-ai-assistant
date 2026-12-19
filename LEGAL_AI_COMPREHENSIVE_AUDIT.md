@@ -4,7 +4,7 @@
 
 After the initial audit, the code now includes basic email/password registration and login, signed expiring bearer tokens, owner-scoped conversation storage and retrieval, owner metadata filters in Chroma/BM25, generated per-owner PDF paths with a size/signature check, narrower CORS defaults, configurable persistent data paths, request field limits, safer source labels, reduced legal-answer confidence, citation non-fabrication instructions, a visible legal-information disclaimer, and a frontend sign-in/create-account flow. Render config now points its persistent disk at the application data paths. The README no longer describes the project as production-ready.
 
-These changes have **not been runtime or security tested**. They supersede earlier statements that no auth exists, but do not establish production-grade authentication or isolation. In particular, legacy vectors with no owner metadata become inaccessible (intentionally fail closed); old conversations with a null owner remain orphaned; no document records/deletion workflow exists; and client-side chat copies in LocalStorage are isolated by account email, not encrypted server storage. Local operation requires a real `AUTH_SECRET_KEY` in the environment.
+The first pass was not runtime/security tested. The follow-up unit suite now covers token/password behavior, account storage, schema jurisdiction validation, owner-scoped session history/deletion, generated upload paths, invalid PDF cleanup, and per-process rate limits. Seven unit tests pass. This does not establish production-grade authentication or isolation. Legacy vectors without owner metadata become inaccessible (fail closed); old conversations with null owner remain orphaned; and browser chat copies in LocalStorage are account-keyed but not encrypted server storage. Local operation requires a real `AUTH_SECRET_KEY` in the environment.
 
 ### Remaining gaps after the first implementation pass
 
@@ -27,9 +27,13 @@ Streaming document Q&A now sends source labels in the SSE completion event, and 
 
 The app also emits privacy-minimized request logs (request ID, route template, method, status, duration; no body, query, or client IP) and has a `/ready` endpoint checking required auth configuration and database connectivity. Docker, Render, and Railway health checks now use readiness. These checks are code-reviewed only; actual deployment health and logs were not exercised.
 
+Authenticated chat, uploads, analysis, generation, and account creation/login now have process-local sliding-window limits. Non-streaming model work and PDF indexing are dispatched through the thread pool to avoid blocking the ASGI event loop; streaming model iteration remains synchronous and can still occupy the event loop. These in-memory limits do not coordinate across multiple worker processes or replicas.
+
+Vectorstore and BM25 lazy initialization/index updates now use process-local locks. Persisted Chroma is loaded on document questions after process restart. Shared-store concurrency and restart behavior still need integration tests with the deployed Chroma version.
+
 These flows remain untested. Residual document limitations include no OCR for scanned PDFs, no antivirus scanner, ingestion occurs synchronously, and only the first 60,000 characters are included in risk review. Chroma deletion/cache invalidation and multi-user concurrency need integration tests. Document versioning, downloads, extraction previews, and retention policies remain absent.
 
-The initial feature table and security/deployment sections below describe the state at the time of the original static audit. Read follow-up sections as the subsequent implementation delta. No automated tests have been run.
+The initial feature table and security/deployment sections below describe the state at the time of the original static audit. Read follow-up sections as the subsequent implementation delta. Seven unit tests have passed; no end-to-end, live Gemini, browser, deployment, load, or independent security tests have been run.
 
 **Audit date:** 2026-12-19
 **Scope:** Repository contents available at `C:\Users\USER\Desktop\legal-ai-assistant`. This is a static code/configuration audit plus safe, read-only checks. No application code or data was modified. No live deployment, external Gemini account, hosted database, or cloud dashboard was accessed.

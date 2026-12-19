@@ -13,19 +13,21 @@ from langchain_chroma import Chroma
 from app.db import SessionLocal
 from app.models.db_models import LegalDocument
 from pathlib import Path
+from starlette.concurrency import run_in_threadpool
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from typing import List, Dict, Any, Optional
 from dotenv import load_dotenv
 
 import hashlib
+import os
 import re
 import uuid
+from threading import RLock
 
 load_dotenv()
 
-from pathlib import Path
-CHROMA_DIR = str(Path(__import__('os').getenv("DATA_DIR", "data")) / "chroma_db")
+CHROMA_DIR = str(Path(os.getenv("DATA_DIR", "data")) / "chroma_db")
 LLM_MODEL = "gemini-flash-lite-latest"
 
 MAX_CONTEXT_CHARS = 12000
@@ -169,38 +171,47 @@ Rules:
 class GeminiRAGService:
     def __init__(self):
         self.cache: Dict[str, Dict[str, Any]] = {}
+        self._state_lock = RLock()
         self._llm = None
         self._embeddings = None
         self.vectorstore = None  # loaded lazily on first use
 
     def _get_llm(self):
         """Lazy-load the LLM so startup never crashes on missing API key."""
-        if self._llm is None:
-            import os
-            api_key = os.getenv("GOOGLE_API_KEY")
-            if not api_key:
-                raise RuntimeError(
-                    "GOOGLE_API_KEY is not set. Add it to your .env file."
-                )
-            self._llm = ChatGoogleGenerativeAI(
-                model=LLM_MODEL,
-                temperature=0.2
-            )
-        return self._llm
+        with self._state_lock:
+            if self._llm is None:
+                api_key = os.getenv("GOOGLE_API_KEY")
+                if not api_key:
+                    raise RuntimeError("GOOGLE_API_KEY is not set. Add it to your .env file.")
+                self._llm = ChatGoogleGenerativeAI(model=LLM_MODEL, temperature=0.2)
+            return self._llm
 
     def _get_embeddings(self):
         """Lazy-load embeddings model."""
-        if self._embeddings is None:
-            self._embeddings = HuggingFaceEmbeddings(
-                model_name="sentence-transformers/all-MiniLM-L6-v2"
-            )
-        return self._embeddings
+        with self._state_lock:
+            if self._embeddings is None:
+                self._embeddings = HuggingFaceEmbeddings(model_name="sentence-transformers/all-MiniLM-L6-v2")
+            return self._embeddings
 
     def _get_vectorstore(self):
         """Lazy-load vectorstore."""
-        if self.vectorstore is None:
-            self.vectorstore = load_vectorstore()
-        return self.vectorstore
+        with self._state_lock:
+            if self.vectorstore is None:
+                self.vectorstore = load_vectorstore()
+            return self.vectorstore
+
+    def get_document_chunks(self, where):
+        with self._state_lock:
+            vectorstore = self._get_vectorstore()
+            return vectorstore.get(where=where) if vectorstore else {"documents": [], "metadatas": []}
+
+    def delete_document_chunks(self, document_id: str, owner_id: str):
+        with self._state_lock:
+            vectorstore = self._get_vectorstore()
+            if vectorstore is not None:
+                vectorstore._collection.delete(where={"$and": [{"document_id": document_id}, {"owner_id": owner_id}]})
+            self.cache.clear()
+            reset_bm25()
 
     @property
     def llm(self):
@@ -222,6 +233,9 @@ class GeminiRAGService:
         document_id = uuid.uuid4().hex
         file_path = await store_pdf(file, owner_id, document_id)
         display_name = Path(file.filename or "Uploaded document").name[:255]
+        return await run_in_threadpool(self._index_pdf, file_path, owner_id, document_id, display_name)
+
+    def _index_pdf(self, file_path, owner_id: str, document_id: str, display_name: str):
         db = SessionLocal()
         record = LegalDocument(id=document_id, owner_id=owner_id, filename=display_name,
                                storage_path=str(file_path), status="processing")
@@ -247,22 +261,22 @@ class GeminiRAGService:
             if not chunks:
                 raise ValueError("PDF contains no extractable text.")
 
-            vs = self._get_vectorstore()
-            if vs:
-                vs.add_documents(chunks, ids=[f"{document_id}_{i}" for i in range(len(chunks))])
-                self.vectorstore = vs
-            else:
-                self.vectorstore = Chroma.from_documents(
-                    documents=chunks,
-                    embedding=self._get_embeddings(),
-                    persist_directory=CHROMA_DIR,
-                    ids=[f"{document_id}_{i}" for i in range(len(chunks))]
-                )
-
-            try:
-                self.vectorstore.persist()
-            except Exception:
-                pass
+            with self._state_lock:
+                vs = self._get_vectorstore()
+                if vs:
+                    vs.add_documents(chunks, ids=[f"{document_id}_{i}" for i in range(len(chunks))])
+                    self.vectorstore = vs
+                else:
+                    self.vectorstore = Chroma.from_documents(
+                        documents=chunks,
+                        embedding=self._get_embeddings(),
+                        persist_directory=CHROMA_DIR,
+                        ids=[f"{document_id}_{i}" for i in range(len(chunks))]
+                    )
+                try:
+                    self.vectorstore.persist()
+                except Exception:
+                    pass
 
             record.status = "ready"
             db.commit()
@@ -296,7 +310,7 @@ class GeminiRAGService:
     # -------------------------
     # MAIN PIPELINE
     # -------------------------
-    async def ask_question(
+    def ask_question(
         self,
         question: str,
         history: List[Dict[str, str]] = None,
@@ -361,8 +375,8 @@ class GeminiRAGService:
         # RAG PIPELINE
         # -------------------------
         if intent == "document_query":
-
-            if not self.vectorstore:
+            vectorstore = self._get_vectorstore()
+            if not vectorstore:
                 return {
                     "answer": "Please upload a document first.",
                     "sources": [],
@@ -376,7 +390,8 @@ class GeminiRAGService:
             except Exception:
                 search_query = question  # fallback to original if rewriter fails
 
-            retrieved_docs = hybrid_retrieve(search_query, self.vectorstore, owner_id=owner_id, document_id=document_id)
+            with self._state_lock:
+                retrieved_docs = hybrid_retrieve(search_query, vectorstore, owner_id=owner_id, document_id=document_id)
 
             if not retrieved_docs:
                 return {
@@ -496,7 +511,8 @@ User:
             except Exception:
                 search_query = question
 
-            retrieved_docs = hybrid_retrieve(search_query, vs, owner_id=owner_id, document_id=document_id)
+            with self._state_lock:
+                retrieved_docs = hybrid_retrieve(search_query, vs, owner_id=owner_id, document_id=document_id)
             if not retrieved_docs:
                 yield "No relevant information found in the document."
                 return

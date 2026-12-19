@@ -1,24 +1,25 @@
 from fastapi import APIRouter, UploadFile, File, Depends, HTTPException
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 from app.models.schemas import (
     AskRequest, AskResponse,
-    AnalyseRequest, AnalyseResponse,
-    GenerateRequest, GenerateResponse,
+    AnalyseRequest,
+    GenerateRequest,
     JURISDICTIONS
 )
 from app.services.rag_service import GeminiRAGService
 from app.services.risk_analyser import analyse_contract_risks
 from app.services.doc_generator import generate_legal_document, DOCUMENT_TYPES
-from app.storage.vector_db import load_vectorstore
-from app.services.context_builder import build_context
 from app.utils.session_manager import get_history, add_message, get_all_sessions, delete_session
 from app.utils.auth import current_user, register_user, login_user
+from app.utils.rate_limit import enforce_rate_limit
 from app.models.db_models import User
 from app.models.db_models import LegalDocument
 from app.db import SessionLocal
 from pathlib import Path
+from starlette.concurrency import run_in_threadpool
 import json
+import hashlib
 
 router = APIRouter()
 rag_service = GeminiRAGService()
@@ -39,11 +40,15 @@ class AuthPayload(BaseModel):
 
 @router.post("/auth/register")
 async def auth_register(payload: AuthPayload):
+    key = hashlib.sha256(payload.email.casefold().encode()).hexdigest()
+    enforce_rate_limit(f"register:{key}", 3, 60 * 60)
     return register_user(payload.email, payload.password)
 
 
 @router.post("/auth/login")
 async def auth_login(payload: AuthPayload):
+    key = hashlib.sha256(payload.email.casefold().encode()).hexdigest()
+    enforce_rate_limit(f"login:{key}", 5, 15 * 60)
     return login_user(payload.email, payload.password)
 
 
@@ -80,9 +85,7 @@ async def remove_document(document_id: str, user: User = Depends(current_user)):
         doc = db.query(LegalDocument).filter_by(id=document_id, owner_id=user.id).first()
         if doc is None:
             raise HTTPException(404, "Document not found.")
-        vectorstore = rag_service._get_vectorstore()
-        if vectorstore is not None:
-            vectorstore._collection.delete(where={"$and": [{"document_id": doc.id}, {"owner_id": user.id}]})
+        await run_in_threadpool(rag_service.delete_document_chunks, doc.id, user.id)
         Path(doc.storage_path).unlink(missing_ok=True)
         db.delete(doc)
         db.commit()
@@ -127,6 +130,7 @@ async def upload_pdf(
     rag_service: GeminiRAGService = Depends(get_rag_service),
     user: User = Depends(current_user)
 ):
+    enforce_rate_limit(f"{user.id}:upload", 8, 60 * 60)
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Only PDF files are supported.")
 
@@ -151,6 +155,7 @@ async def ask_endpoint(
     rag_service: GeminiRAGService = Depends(get_rag_service),
     user: User = Depends(current_user)
 ):
+    enforce_rate_limit(f"{user.id}:ask", 30, 60)
     session_id = request.session_id
     question = request.question.strip()
     jurisdiction = request.jurisdiction or "General"
@@ -163,7 +168,8 @@ async def ask_endpoint(
     add_message(session_id, user.id, "user", question)
 
     try:
-        result = await rag_service.ask_question(
+        result = await run_in_threadpool(
+            rag_service.ask_question,
             question=question,
             history=history,
             jurisdiction=jurisdiction,
@@ -191,6 +197,7 @@ async def ask_stream(
     rag_service: GeminiRAGService = Depends(get_rag_service),
     user: User = Depends(current_user)
 ):
+    enforce_rate_limit(f"{user.id}:stream", 30, 60)
     session_id = request.session_id
     question = request.question.strip()
     jurisdiction = request.jurisdiction or "General"
@@ -245,26 +252,24 @@ async def analyse_contract(
     rag_service: GeminiRAGService = Depends(get_rag_service),
     user: User = Depends(current_user)
 ):
+    enforce_rate_limit(f"{user.id}:analyse", 5, 60 * 60)
     """Analyse the uploaded document for risky clauses."""
-    vs = rag_service._get_vectorstore()
-    if not vs:
-        raise HTTPException(status_code=400, detail="No document uploaded. Please upload a PDF first.")
-
     try:
         # Get all document content for analysis
         scope = {"owner_id": user.id}
         if request.document_id:
             ensure_owned_document(request.document_id, user.id)
             scope = {"$and": [{"owner_id": user.id}, {"document_id": request.document_id}]}
-        data = vs.get(where=scope)
+        data = await run_in_threadpool(rag_service.get_document_chunks, scope)
         if not data.get("documents"):
             raise HTTPException(status_code=400, detail="Document is empty or could not be read.")
 
         # Bound cost while scanning multiple windows across the selected document.
         full_text = "\n".join(data["documents"])[:60000]
 
-        result = analyse_contract_risks(
-            llm=rag_service.llm,
+        result = await run_in_threadpool(
+            analyse_contract_risks,
+            llm=await run_in_threadpool(lambda: rag_service.llm),
             context=full_text,
             jurisdiction=request.jurisdiction or "General"
         )
@@ -298,6 +303,7 @@ async def generate_document(
     rag_service: GeminiRAGService = Depends(get_rag_service),
     user: User = Depends(current_user)
 ):
+    enforce_rate_limit(f"{user.id}:generate", 10, 60 * 60)
     """Generate a legal document from a template."""
     if not request.document_type or not request.details:
         raise HTTPException(status_code=400, detail="document_type and details are required.")
@@ -307,8 +313,9 @@ async def generate_document(
         raise HTTPException(status_code=422, detail="Unsupported jurisdiction.")
 
     try:
-        document = generate_legal_document(
-            llm=rag_service.llm,
+        document = await run_in_threadpool(
+            generate_legal_document,
+            llm=await run_in_threadpool(lambda: rag_service.llm),
             document_type=request.document_type,
             details=request.details,
             jurisdiction=request.jurisdiction or "General"

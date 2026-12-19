@@ -1,8 +1,10 @@
 from app.services.bm25_index import BM25Index
 from langchain_core.documents import Document
+from threading import RLock
 
 bm25_index = {}
 _reranker = None  # lazy-loaded — avoids slow startup
+_index_lock = RLock()
 
 
 def _get_reranker():
@@ -15,7 +17,8 @@ def _get_reranker():
 
 def reset_bm25():
     global bm25_index
-    bm25_index = {}
+    with _index_lock:
+        bm25_index = {}
 
 
 def hybrid_retrieve(query, vectorstore, k=3, owner_id="", document_id=None):
@@ -32,15 +35,17 @@ def hybrid_retrieve(query, vectorstore, k=3, owner_id="", document_id=None):
 
     # Lazy BM25 init
     index_key = f"{owner_id}:{document_id or '*'}" or "__legacy__"
-    if index_key not in bm25_index:
-        data = vectorstore.get(where=scope) if scope else vectorstore.get()
-        docs = [
-            Document(page_content=doc, metadata=meta)
-            for doc, meta in zip(data["documents"], data["metadatas"])
-        ]
-        bm25_index[index_key] = BM25Index(docs) if docs else None
+    with _index_lock:
+        if index_key not in bm25_index:
+            data = vectorstore.get(where=scope) if scope else vectorstore.get()
+            docs = [
+                Document(page_content=doc, metadata=meta)
+                for doc, meta in zip(data["documents"], data["metadatas"])
+            ]
+            bm25_index[index_key] = BM25Index(docs) if docs else None
+        current_index = bm25_index[index_key]
 
-    bm25_results = bm25_index[index_key].search(query, k=2) if bm25_index[index_key] else []
+    bm25_results = current_index.search(query, k=2) if current_index else []
     if owner_id:
         bm25_results = [d for d in bm25_results if (d.metadata or {}).get("owner_id") == owner_id]
     if document_id:

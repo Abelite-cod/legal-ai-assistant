@@ -12,6 +12,8 @@ from app.models.db_models import User
 from app.models.schemas import AskRequest
 from app.utils import auth, session_manager
 from app.storage import pdf_storage
+from app.utils import rate_limit
+from fastapi import HTTPException
 
 
 def test_auth_password_hash_and_signed_token(monkeypatch):
@@ -69,6 +71,15 @@ def test_pdf_upload_rejects_invalid_signature_and_cleans_file(tmp_path, monkeypa
     with pytest.raises(ValueError, match="signature"):
         asyncio.run(pdf_storage.store_pdf(upload, str(uuid.uuid4()), str(uuid.uuid4())))
     assert not list((tmp_path / "private-pdfs").rglob("*.pdf"))
+
+
+def test_rate_limit_rejects_excess_requests():
+    rate_limit.reset_rate_limits()
+    rate_limit.enforce_rate_limit("test-account", 1, 60)
+    with pytest.raises(HTTPException) as error:
+        rate_limit.enforce_rate_limit("test-account", 1, 60)
+    assert error.value.status_code == 429
+    rate_limit.reset_rate_limits()
 
 
 def test_conversation_history_and_delete_are_owner_scoped(tmp_path, monkeypatch):
