@@ -303,7 +303,7 @@ class GeminiRAGService:
             return answer + "\n\nDo you want me to extract key clauses?"
 
         if intent == "legal_question":
-            return answer
+            return answer + "\n\nSource status: No authoritative legal source was checked for this response."
 
         return answer
 
@@ -497,6 +497,7 @@ User:
                     # Strip markdown symbols inline
                     text = re.sub(r"(\*\*|\*|#{1,6}\s*)", "", text)
                     yield text
+            yield "\n\nSource status: No authoritative legal source was checked for this response."
             return
 
         # Document query — stream after retrieval

@@ -55,4 +55,4 @@ Generate the complete document now:
     ])
 
     content = response.content if hasattr(response, "content") else str(response)
-    return content.strip()
+    return content.strip() + "\n\nNOTICE: This is an AI-generated draft, not legal advice. Have a qualified lawyer review it for the applicable jurisdiction before use."

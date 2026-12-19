@@ -4,6 +4,8 @@
 
 After the initial audit, the code now includes basic email/password registration and login, signed expiring bearer tokens, owner-scoped conversation storage and retrieval, owner metadata filters in Chroma/BM25, generated per-owner PDF paths with a size/signature check, narrower CORS defaults, configurable persistent data paths, request field limits, safer source labels, reduced legal-answer confidence, citation non-fabrication instructions, a visible legal-information disclaimer, and a frontend sign-in/create-account flow. Render config now points its persistent disk at the application data paths. The README no longer describes the project as production-ready.
 
+Direct legal answers now carry a deterministic statement that no authoritative legal source was checked. Generated documents append a fixed lawyer-review notice, and the risk-analysis screen warns that automated issue spotting may miss clauses.
+
 The first pass was not runtime/security tested. The follow-up unit suite now covers token/password behavior, account storage, schema jurisdiction validation, owner-scoped session history/deletion, generated upload paths, invalid PDF cleanup, and per-process rate limits. Seven unit tests pass. This does not establish production-grade authentication or isolation. Legacy vectors without owner metadata become inaccessible (fail closed); old conversations with null owner remain orphaned; and browser chat copies in LocalStorage are account-keyed but not encrypted server storage. Local operation requires a real `AUTH_SECRET_KEY` in the environment.
 
 ### Remaining gaps after the first implementation pass
