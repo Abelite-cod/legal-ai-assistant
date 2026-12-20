@@ -14,6 +14,7 @@ import os
 
 from app.api import routes
 from app.db import engine, initialize_database
+from app.utils.auth import ensure_auth_secret
 
 initialize_database()
 
@@ -61,8 +62,7 @@ app.include_router(routes.router)
 
 @app.get("/ready", include_in_schema=False)
 async def readiness_check():
-    if len(os.getenv("AUTH_SECRET_KEY", "").encode()) < 32:
-        raise HTTPException(status_code=503, detail="Authentication is not configured.")
+    ensure_auth_secret()
     try:
         with engine.connect() as connection:
             connection.execute(text("SELECT 1"))

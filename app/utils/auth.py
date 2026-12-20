@@ -3,6 +3,7 @@ import base64
 import hashlib
 import hmac
 import os
+from pathlib import Path
 import secrets
 import time
 import uuid
@@ -20,9 +21,33 @@ TOKEN_TTL_SECONDS = 60 * 60 * 12
 
 def _secret():
     value = os.getenv("AUTH_SECRET_KEY")
-    if not value or len(value.encode()) < 32:
-        raise HTTPException(503, "Authentication requires an AUTH_SECRET_KEY of at least 32 bytes.")
+    if value:
+        if len(value.encode()) < 32:
+            raise HTTPException(503, "AUTH_SECRET_KEY must contain at least 32 bytes.")
+        return value.encode()
+
+    secret_path = Path(os.getenv("DATA_DIR", "data")) / ".auth_secret_key"
+    try:
+        secret_path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            descriptor = os.open(str(secret_path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            pass
+        else:
+            with os.fdopen(descriptor, "w", encoding="utf-8") as secret_file:
+                secret_file.write(secrets.token_urlsafe(48))
+                secret_file.flush()
+                os.fsync(secret_file.fileno())
+        value = secret_path.read_text(encoding="utf-8").strip()
+    except OSError as exc:
+        raise HTTPException(503, "Authentication secret is unavailable; configure AUTH_SECRET_KEY or a writable persistent DATA_DIR.") from exc
+    if len(value.encode()) < 32:
+        raise HTTPException(503, "Authentication secret storage is invalid; configure AUTH_SECRET_KEY or repair the persistent DATA_DIR.")
     return value.encode()
+
+
+def ensure_auth_secret() -> None:
+    _secret()
 
 
 def _b64(value: bytes) -> str:

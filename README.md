@@ -133,7 +133,7 @@ Edit `.env`:
 ```
 GOOGLE_API_KEY=your_google_api_key_here
 DATABASE_URL=sqlite:///./data/legal_ai.db
-AUTH_SECRET_KEY=<generate a unique random secret of at least 32 bytes>
+AUTH_SECRET_KEY=<optional unique random secret of at least 32 bytes; generated in DATA_DIR if omitted>
 CORS_ORIGINS=http://localhost:8000,http://127.0.0.1:8000
 DATA_DIR=./data
 ```

@@ -951,7 +951,7 @@ body { background: var(--bg); color: var(--text); }
       <div class="form-group"><label class="form-label" for="authEmail">Email</label><input id="authEmail" class="form-select" type="email" autocomplete="email" maxlength="254"></div>
       <div class="form-group"><label class="form-label" for="authPassword">Password</label><input id="authPassword" class="form-select" type="password" autocomplete="current-password" maxlength="1024"></div>
       <p id="authError" role="alert" style="color:var(--danger);font-size:13px;min-height:18px;"></p>
-      <p style="color:var(--muted);font-size:11px;">New here? <button type="button" onclick="authMode='register';document.getElementById('authSubmit').textContent='Create account';document.getElementById('authPassword').autocomplete='new-password';" style="border:0;background:none;color:var(--accent);cursor:pointer;">Create an account</button></p>
+      <p id="authModeHelp" style="color:var(--muted);font-size:11px;">New here? <button type="button" onclick="setAuthMode('register')" style="border:0;background:none;color:var(--accent);cursor:pointer;">Create an account</button></p>
     </div>
     <div class="modal-footer"><button class="modal-btn primary" id="authSubmit" onclick="submitAuth()">Sign in</button></div>
   </div>
@@ -994,8 +994,9 @@ async function submitAuth() {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email, password })
     });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.detail || "Could not authenticate.");
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.detail || `Server returned ${response.status}. Please try again shortly.`);
+    if (!result.access_token || !result.email) throw new Error("The server response was incomplete. Please contact support.");
     accessToken = result.access_token;
     accountEmail = result.email;
     sessionStorage.setItem("legalai_access_token", accessToken);
@@ -1004,6 +1005,24 @@ async function submitAuth() {
   } catch (e) {
     error.textContent = e.message;
   } finally { button.disabled = false; }
+}
+
+function setAuthMode(mode) {
+  authMode = mode;
+  document.getElementById("authSubmit").textContent = mode === "register" ? "Create account" : "Sign in";
+  document.getElementById("authPassword").autocomplete = mode === "register" ? "new-password" : "current-password";
+  const prompt = mode === "register" ? "Already registered? " : "New here? ";
+  const action = mode === "register" ? "Sign in" : "Create an account";
+  const target = mode === "register" ? "login" : "register";
+  const help = document.getElementById("authModeHelp");
+  help.replaceChildren(document.createTextNode(prompt));
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.textContent = action;
+  toggle.style.cssText = "border:0;background:none;color:var(--accent);cursor:pointer;";
+  toggle.onclick = () => setAuthMode(target);
+  help.appendChild(toggle);
+  document.getElementById("authError").textContent = "";
 }
 
 if (!accessToken) document.getElementById("authModal").style.display = "flex";
@@ -1027,14 +1046,11 @@ let busy = false;
 let attachOpen = false;
 let currentDocumentId = sessionStorage.getItem(documentStorageKey()) || "";
 
-// ── INIT ──────────────────────────────────────────────────────
-if (!Object.keys(chats).length) {
-  createNewChat();
-} else {
-  currentId = Object.keys(chats)[0];
-  renderSessions();
-  renderMessages();
-}
+// Start each full page load on a fresh chat; saved conversations stay in the drawer.
+renderSessions();
+currentId = "c_" + Date.now();
+chats[currentId] = { title: "New Chat", messages: [], ephemeral: true };
+renderMessages();
 if (accessToken) {
   refreshDocuments();
   refreshServerSessions();
@@ -1187,13 +1203,14 @@ async function deleteChat(id, e) {
 }
 
 function save() {
+  if (chats[currentId]) delete chats[currentId].ephemeral;
   localStorage.setItem(chatStorageKey(), JSON.stringify(chats));
 }
 
 function renderSessions() {
   const list = document.getElementById("sessionList");
   list.innerHTML = "";
-  Object.entries(chats).reverse().forEach(([id, chat]) => {
+  Object.entries(chats).filter(([, chat]) => !chat.ephemeral).reverse().forEach(([id, chat]) => {
     const div = document.createElement("div");
     div.className = "session-item" + (id === currentId ? " active" : "");
 

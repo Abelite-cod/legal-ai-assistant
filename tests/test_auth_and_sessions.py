@@ -28,6 +28,18 @@ def test_auth_password_hash_and_signed_token(monkeypatch):
         auth._decode_token(token + "tampered")
 
 
+def test_auth_secret_is_created_once_in_persistent_data_dir(tmp_path, monkeypatch):
+    monkeypatch.delenv("AUTH_SECRET_KEY", raising=False)
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    first = auth._secret()
+    second = auth._secret()
+    assert len(first) >= 32
+    assert first == second
+    assert (tmp_path / ".auth_secret_key").exists()
+    token = auth._issue_token("persisted-user")
+    assert auth._decode_token(token) == "persisted-user"
+
+
 def test_register_and_login_store_only_password_hash(tmp_path, monkeypatch):
     monkeypatch.setenv("AUTH_SECRET_KEY", "s" * 48)
     engine = create_engine(f"sqlite:///{tmp_path / 'users.db'}")
