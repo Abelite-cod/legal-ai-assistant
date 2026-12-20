@@ -446,7 +446,7 @@ Question:
     # -------------------------
     # STREAMING PIPELINE
     # -------------------------
-    async def ask_question_stream(
+    def ask_question_stream(
         self,
         question: str,
         history: List[Dict[str, str]] = None,
@@ -455,7 +455,9 @@ Question:
         document_id: str = None
     ):
         """
-        Async generator that yields text chunks for streaming responses.
+        Synchronous generator that yields text chunks for streaming responses.
+        The API advances it from a worker thread so synchronous model calls do
+        not block FastAPI's event loop.
         Falls back to non-streaming for conversation/greeting intents.
         """
         history = history or []

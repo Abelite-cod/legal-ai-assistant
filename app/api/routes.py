@@ -17,7 +17,7 @@ from app.models.db_models import User
 from app.models.db_models import LegalDocument
 from app.db import SessionLocal
 from pathlib import Path
-from starlette.concurrency import run_in_threadpool
+from starlette.concurrency import iterate_in_threadpool, run_in_threadpool
 import json
 import hashlib
 
@@ -213,13 +213,13 @@ async def ask_stream(
         full_answer = ""
         sources = []
         try:
-            async for chunk in rag_service.ask_question_stream(
+            async for chunk in iterate_in_threadpool(rag_service.ask_question_stream(
                 question=question,
                 history=history,
                 jurisdiction=jurisdiction,
                 owner_id=user.id,
                 document_id=request.document_id
-            ):
+            )):
                 if chunk.startswith("\n\nSources: "):
                     sources = [item.strip() for item in chunk.split(": ", 1)[1].split("; ") if item.strip()]
                     continue
