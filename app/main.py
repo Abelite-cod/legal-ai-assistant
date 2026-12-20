@@ -13,19 +13,9 @@ import uuid
 import os
 
 from app.api import routes
-from app.db import engine, Base
-from app.models.db_models import Conversation, Message, User
+from app.db import engine, initialize_database
 
-# Create DB tables
-Base.metadata.create_all(bind=engine)
-
-# Minimal additive migration for installations created before account ownership.
-with engine.begin() as connection:
-    if engine.dialect.name == "sqlite":
-        columns = {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(conversations)")}
-        if "owner_id" not in columns:
-            connection.exec_driver_sql("ALTER TABLE conversations ADD COLUMN owner_id VARCHAR")
-            connection.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_conversations_owner_id ON conversations (owner_id)")
+initialize_database()
 
 # Initialize app
 app = FastAPI(

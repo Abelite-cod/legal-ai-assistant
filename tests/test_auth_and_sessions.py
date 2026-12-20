@@ -3,10 +3,10 @@ import asyncio
 import io
 import uuid
 from fastapi import UploadFile
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect
 from sqlalchemy.orm import sessionmaker
 
-from app.db import Base
+from app.db import Base, initialize_database
 from app.models.db_models import Conversation, Message
 from app.models.db_models import User
 from app.models.schemas import AskRequest
@@ -94,4 +94,20 @@ def test_conversation_history_and_delete_are_owner_scoped(tmp_path, monkeypatch)
     assert session_manager.delete_session("shared-id", "owner-b") is False
     assert session_manager.get_history("shared-id", "owner-a")[0]["content"] == "private question"
     assert session_manager.delete_session("shared-id", "owner-a") is True
+    engine.dispose()
+
+
+def test_database_initializer_upgrades_legacy_conversations(tmp_path):
+    engine = create_engine(f"sqlite:///{tmp_path / 'legacy.db'}")
+    with engine.begin() as connection:
+        connection.exec_driver_sql(
+            "CREATE TABLE conversations (id VARCHAR PRIMARY KEY, session_id VARCHAR, created_at DATETIME)"
+        )
+    initialize_database(engine)
+    initialize_database(engine)
+    inspector = inspect(engine)
+    columns = {column["name"] for column in inspector.get_columns("conversations")}
+    indexes = {index["name"] for index in inspector.get_indexes("conversations")}
+    assert "owner_id" in columns
+    assert "ix_conversations_owner_id" in indexes
     engine.dispose()
