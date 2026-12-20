@@ -254,12 +254,12 @@ async def analyse_contract(
 ):
     enforce_rate_limit(f"{user.id}:analyse", 5, 60 * 60)
     """Analyse the uploaded document for risky clauses."""
+    if not request.document_id:
+        raise HTTPException(status_code=400, detail="Select a document before running risk analysis.")
     try:
-        # Get all document content for analysis
-        scope = {"owner_id": user.id}
-        if request.document_id:
-            await run_in_threadpool(ensure_owned_document, request.document_id, user.id)
-            scope = {"$and": [{"owner_id": user.id}, {"document_id": request.document_id}]}
+        # Never combine separate uploads in a single contract risk report.
+        await run_in_threadpool(ensure_owned_document, request.document_id, user.id)
+        scope = {"$and": [{"owner_id": user.id}, {"document_id": request.document_id}]}
         data = await run_in_threadpool(rag_service.get_document_chunks, scope)
         if not data.get("documents"):
             raise HTTPException(status_code=400, detail="Document is empty or could not be read.")
