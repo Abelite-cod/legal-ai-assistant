@@ -90,6 +90,17 @@ def test_rate_limit_rejects_excess_requests():
     rate_limit.reset_rate_limits()
 
 
+def test_rate_limit_bounds_distinct_bucket_growth(monkeypatch):
+    rate_limit.reset_rate_limits()
+    monkeypatch.setattr(rate_limit, "MAX_RATE_LIMIT_BUCKETS", 1)
+    rate_limit.enforce_rate_limit("first-key", 5, 60)
+    with pytest.raises(HTTPException) as error:
+        rate_limit.enforce_rate_limit("attacker-controlled-second-key", 5, 60)
+    assert error.value.status_code == 429
+    assert len(rate_limit._requests) == 1
+    rate_limit.reset_rate_limits()
+
+
 def test_vector_retrieval_enforces_owner_and_document_scope_if_backend_ignores_filter(monkeypatch):
     class TestDocument:
         def __init__(self, page_content, metadata):
