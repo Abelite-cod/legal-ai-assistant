@@ -1035,7 +1035,10 @@ if (!Object.keys(chats).length) {
   renderSessions();
   renderMessages();
 }
-if (accessToken) refreshDocuments();
+if (accessToken) {
+  refreshDocuments();
+  refreshServerSessions();
+}
 
 // ── DRAWER ────────────────────────────────────────────────────
 function openDrawer() {
@@ -1092,6 +1095,24 @@ async function refreshDocuments() {
   } catch (_) { list.textContent = "Could not load documents"; }
 }
 
+async function refreshServerSessions() {
+  try {
+    const response = await fetch(`${API_BASE}/sessions`);
+    if (!response.ok) return;
+    const data = await response.json();
+    for (const session of data.sessions || []) {
+      if (!chats[session.session_id]) {
+        chats[session.session_id] = { title: session.title || "Saved conversation", messages: [], serverBacked: true };
+      } else {
+        chats[session.session_id].serverBacked = true;
+        if (chats[session.session_id].title === "New Chat" && session.title) chats[session.session_id].title = session.title;
+      }
+    }
+    save();
+    renderSessions();
+  } catch (_) {}
+}
+
 // ── ATTACH POPUP ──────────────────────────────────────────────
 function toggleAttach() {
   attachOpen = !attachOpen;
@@ -1125,11 +1146,30 @@ function createNewChat() {
   closeDrawer();
 }
 
-function switchChat(id) {
+async function switchChat(id) {
+  if (!chats[id]) chats[id] = { title: "Saved conversation", messages: [], serverBacked: true };
   currentId = id;
   renderSessions();
   renderMessages();
   closeDrawer();
+  if (chats[id].serverBacked && !chats[id].messages.length) {
+    try {
+      const response = await fetch(`${API_BASE}/sessions/${encodeURIComponent(id)}`);
+      if (response.ok) {
+        const data = await response.json();
+        chats[id].messages = (data.messages || []).map(message => ({
+          role: message.role === "assistant" ? "bot" : "user",
+          text: message.content,
+          sources: message.sources || []
+        }));
+        const firstUser = chats[id].messages.find(message => message.role === "user");
+        if (firstUser) chats[id].title = firstUser.text.slice(0, 40);
+        save();
+        renderSessions();
+        renderMessages();
+      }
+    } catch (_) {}
+  }
 }
 
 async function deleteChat(id, e) {

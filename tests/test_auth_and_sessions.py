@@ -89,8 +89,11 @@ def test_conversation_history_and_delete_are_owner_scoped(tmp_path, monkeypatch)
     monkeypatch.setattr(session_manager, "SessionLocal", test_session_factory)
 
     session_manager.add_message("shared-id", "owner-a", "user", "private question")
+    session_manager.add_message("shared-id", "owner-a", "assistant", "answer", sources=["Contract.pdf — page 2"])
     assert session_manager.get_history("shared-id", "owner-a")[0]["content"] == "private question"
     assert session_manager.get_history("shared-id", "owner-b") == []
+    assert session_manager.get_session_messages("shared-id", "owner-b") is None
+    assert session_manager.get_session_messages("shared-id", "owner-a")[1]["sources"] == ["Contract.pdf — page 2"]
     assert session_manager.delete_session("shared-id", "owner-b") is False
     assert session_manager.get_history("shared-id", "owner-a")[0]["content"] == "private question"
     assert session_manager.delete_session("shared-id", "owner-a") is True
@@ -103,6 +106,15 @@ def test_database_initializer_upgrades_legacy_conversations(tmp_path):
         connection.exec_driver_sql(
             "CREATE TABLE conversations (id VARCHAR PRIMARY KEY, session_id VARCHAR, created_at DATETIME)"
         )
+        connection.exec_driver_sql(
+            "CREATE TABLE messages (id VARCHAR PRIMARY KEY, conversation_id VARCHAR, role VARCHAR, content TEXT, created_at DATETIME)"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO conversations (id, session_id, created_at) VALUES ('legacy', 'legacy-session', CURRENT_TIMESTAMP)"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO messages (id, conversation_id, role, content, created_at) VALUES ('legacy-message', 'legacy', 'user', 'kept', CURRENT_TIMESTAMP)"
+        )
     initialize_database(engine)
     initialize_database(engine)
     inspector = inspect(engine)
@@ -110,4 +122,7 @@ def test_database_initializer_upgrades_legacy_conversations(tmp_path):
     indexes = {index["name"] for index in inspector.get_indexes("conversations")}
     assert "owner_id" in columns
     assert "ix_conversations_owner_id" in indexes
+    with engine.connect() as connection:
+        legacy_message = connection.exec_driver_sql("SELECT content, sources FROM messages WHERE id='legacy-message'").one()
+        assert legacy_message == ("kept", "[]")
     engine.dispose()

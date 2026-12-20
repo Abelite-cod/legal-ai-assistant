@@ -10,7 +10,7 @@ from app.models.schemas import (
 from app.services.rag_service import GeminiRAGService
 from app.services.risk_analyser import analyse_contract_risks
 from app.services.doc_generator import generate_legal_document, DOCUMENT_TYPES
-from app.utils.session_manager import get_history, add_message, get_all_sessions, delete_session
+from app.utils.session_manager import get_history, get_session_messages, add_message, get_all_sessions, delete_session
 from app.utils.auth import current_user, register_user, login_user
 from app.utils.rate_limit import enforce_rate_limit
 from app.models.db_models import User
@@ -184,7 +184,7 @@ async def ask_endpoint(
             raise HTTPException(status_code=429, detail="Rate limited. Please wait and try again.")
         raise HTTPException(status_code=500, detail="An unexpected error occurred.")
 
-    add_message(session_id, user.id, "assistant", result["answer"])
+    add_message(session_id, user.id, "assistant", result["answer"], sources=result.get("sources", []))
     return result
 
 
@@ -227,7 +227,7 @@ async def ask_stream(
                 yield f"data: {json.dumps({'chunk': chunk})}\n\n"
 
             yield f"data: {json.dumps({'done': True, 'sources': sources})}\n\n"
-            add_message(session_id, user.id, "assistant", full_answer)
+            add_message(session_id, user.id, "assistant", full_answer, sources=sources)
 
         except Exception as e:
             err = str(e)
@@ -347,6 +347,14 @@ async def generate_document(
 async def list_sessions(user: User = Depends(current_user)):
     sessions = get_all_sessions(user.id)
     return {"sessions": sessions, "total": len(sessions)}
+
+
+@router.get("/sessions/{session_id}")
+async def read_session(session_id: str, user: User = Depends(current_user)):
+    messages = get_session_messages(session_id, user.id)
+    if messages is None:
+        raise HTTPException(404, "Session not found.")
+    return {"session_id": session_id, "messages": messages}
 
 
 @router.delete("/sessions/{session_id}")

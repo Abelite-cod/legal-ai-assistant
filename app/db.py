@@ -30,3 +30,7 @@ def initialize_database(target_engine=None):
     Index("ix_conversations_owner_id", db_models.Conversation.__table__.c.owner_id).create(
         bind=target_engine, checkfirst=True
     )
+    message_columns = {column["name"] for column in inspect(target_engine).get_columns("messages")}
+    if "sources" not in message_columns:
+        with target_engine.begin() as connection:
+            connection.exec_driver_sql("ALTER TABLE messages ADD COLUMN sources TEXT NOT NULL DEFAULT '[]'")

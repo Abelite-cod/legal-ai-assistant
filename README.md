@@ -169,6 +169,7 @@ Open **http://localhost:8000**
 | `POST`   | `/analyse`        | Analyse uploaded document for contract risks |
 | `POST`   | `/generate`       | Generate a legal document from a template    |
 | `GET`    | `/sessions`       | List the current user's chat sessions        |
+| `GET`    | `/sessions/{id}`  | Read an owned chat's persisted messages      |
 | `DELETE` | `/sessions/{id}`  | Delete an owned chat session                 |
 | `GET`    | `/jurisdictions`  | List supported jurisdictions                 |
 | `GET`    | `/document_types` | List supported document types                |

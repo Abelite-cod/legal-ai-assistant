@@ -1,6 +1,7 @@
 from contextlib import contextmanager
 from app.db import SessionLocal
 from app.models.db_models import Conversation, Message
+import json
 
 
 @contextmanager
@@ -41,14 +42,26 @@ def get_history(session_id: str, owner_id: str):
         return [{"role": m.role, "content": m.content} for m in messages]
 
 
-def add_message(session_id: str, owner_id: str, role: str, content: str):
+def get_session_messages(session_id: str, owner_id: str):
+    """Return persisted messages, or None when the session is not owned by this user."""
+    with get_db() as db:
+        conversation = db.query(Conversation).filter_by(session_id=session_id, owner_id=owner_id).first()
+        if conversation is None:
+            return None
+        messages = (db.query(Message).filter_by(conversation_id=conversation.id)
+                    .order_by(Message.created_at).all())
+        return [{"role": m.role, "content": m.content, "sources": json.loads(m.sources or "[]")} for m in messages]
+
+
+def add_message(session_id: str, owner_id: str, role: str, content: str, sources=None):
     with get_db() as db:
         conversation = get_or_create_conversation(session_id, owner_id, db)
 
         message = Message(
             conversation_id=conversation.id,
             role=role,
-            content=content
+            content=content,
+            sources=json.dumps(sources or [])
         )
 
         db.add(message)
@@ -65,7 +78,9 @@ def get_all_sessions(owner_id: str):
             result.append({
                 "session_id": conv.session_id,
                 "created_at": conv.created_at.isoformat(),
-                "message_count": count
+                "message_count": count,
+                "title": (db.query(Message.content).filter_by(conversation_id=conv.id, role="user")
+                          .order_by(Message.created_at).first() or ["Saved conversation"])[0][:40]
             })
         return result
 

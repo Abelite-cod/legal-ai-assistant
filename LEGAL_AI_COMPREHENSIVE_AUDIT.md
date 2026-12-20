@@ -35,6 +35,8 @@ Vectorstore and BM25 lazy initialization/index updates now use process-local loc
 
 The startup schema initializer now applies the ownership-column/index migration through SQLAlchemy inspection and DDL for SQLite and other SQLAlchemy dialects, and an idempotent legacy-SQLite migration test passes. This is still a small hand-written migration, not a full Alembic history or a tested PostgreSQL migration.
 
+The authenticated API now exposes an owner-checked session detail route. The browser merges server sessions into the drawer and fetches their messages on selection. Source labels are stored alongside assistant messages and restored with server history. The startup migration adds this source field to old message tables while retaining existing content; its legacy-data path is covered by a test.
+
 These flows remain untested. Residual document limitations include no OCR for scanned PDFs, no antivirus scanner, ingestion occurs synchronously, and only the first 60,000 characters are included in risk review. Chroma deletion/cache invalidation and multi-user concurrency need integration tests. Document versioning, downloads, extraction previews, and retention policies remain absent.
 
 The initial feature table and security/deployment sections below describe the state at the time of the original static audit. Read follow-up sections as the subsequent implementation delta. Seven unit tests have passed; no end-to-end, live Gemini, browser, deployment, load, or independent security tests have been run.
