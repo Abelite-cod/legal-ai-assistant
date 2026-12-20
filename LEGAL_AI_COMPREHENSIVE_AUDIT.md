@@ -37,6 +37,8 @@ The startup schema initializer now applies the ownership-column/index migration 
 
 The authenticated API now exposes an owner-checked session detail route. The browser merges server sessions into the drawer and fetches their messages on selection. Source labels are stored alongside assistant messages and restored with server history. The startup migration adds this source field to old message tables while retaining existing content; its legacy-data path is covered by a test.
 
+Password hashing, login/account DB work, conversation persistence/listing/deletion, and document-ownership checks are dispatched through the thread pool. Full API integration and browser tests remain unavailable in this local environment because the LangChain, Chroma, sentence-transformers, and PDF runtime dependencies are not installed; the focused test suite uses the installed minimal dependencies.
+
 These flows remain untested. Residual document limitations include no OCR for scanned PDFs, no antivirus scanner, ingestion occurs synchronously, and only the first 60,000 characters are included in risk review. Chroma deletion/cache invalidation and multi-user concurrency need integration tests. Document versioning, downloads, extraction previews, and retention policies remain absent.
 
 The initial feature table and security/deployment sections below describe the state at the time of the original static audit. Read follow-up sections as the subsequent implementation delta. Seven unit tests have passed; no end-to-end, live Gemini, browser, deployment, load, or independent security tests have been run.

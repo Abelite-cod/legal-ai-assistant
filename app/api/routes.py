@@ -42,14 +42,14 @@ class AuthPayload(BaseModel):
 async def auth_register(payload: AuthPayload):
     key = hashlib.sha256(payload.email.casefold().encode()).hexdigest()
     enforce_rate_limit(f"register:{key}", 3, 60 * 60)
-    return register_user(payload.email, payload.password)
+    return await run_in_threadpool(register_user, payload.email, payload.password)
 
 
 @router.post("/auth/login")
 async def auth_login(payload: AuthPayload):
     key = hashlib.sha256(payload.email.casefold().encode()).hexdigest()
     enforce_rate_limit(f"login:{key}", 5, 15 * 60)
-    return login_user(payload.email, payload.password)
+    return await run_in_threadpool(login_user, payload.email, payload.password)
 
 
 def get_rag_service():
@@ -162,10 +162,10 @@ async def ask_endpoint(
 
     if not session_id or not question:
         raise HTTPException(status_code=400, detail="Missing session_id or question.")
-    ensure_owned_document(request.document_id, user.id)
+    await run_in_threadpool(ensure_owned_document, request.document_id, user.id)
 
-    history = get_history(session_id, user.id)[-6:]
-    add_message(session_id, user.id, "user", question)
+    history = (await run_in_threadpool(get_history, session_id, user.id))[-6:]
+    await run_in_threadpool(add_message, session_id, user.id, "user", question)
 
     try:
         result = await run_in_threadpool(
@@ -184,7 +184,7 @@ async def ask_endpoint(
             raise HTTPException(status_code=429, detail="Rate limited. Please wait and try again.")
         raise HTTPException(status_code=500, detail="An unexpected error occurred.")
 
-    add_message(session_id, user.id, "assistant", result["answer"], sources=result.get("sources", []))
+    await run_in_threadpool(add_message, session_id, user.id, "assistant", result["answer"], sources=result.get("sources", []))
     return result
 
 
@@ -204,10 +204,10 @@ async def ask_stream(
 
     if not session_id or not question:
         raise HTTPException(status_code=400, detail="Missing session_id or question.")
-    ensure_owned_document(request.document_id, user.id)
+    await run_in_threadpool(ensure_owned_document, request.document_id, user.id)
 
-    history = get_history(session_id, user.id)[-6:]
-    add_message(session_id, user.id, "user", question)
+    history = (await run_in_threadpool(get_history, session_id, user.id))[-6:]
+    await run_in_threadpool(add_message, session_id, user.id, "user", question)
 
     async def event_stream():
         full_answer = ""
@@ -227,7 +227,7 @@ async def ask_stream(
                 yield f"data: {json.dumps({'chunk': chunk})}\n\n"
 
             yield f"data: {json.dumps({'done': True, 'sources': sources})}\n\n"
-            add_message(session_id, user.id, "assistant", full_answer, sources=sources)
+            await run_in_threadpool(add_message, session_id, user.id, "assistant", full_answer, sources=sources)
 
         except Exception as e:
             err = str(e)
@@ -258,7 +258,7 @@ async def analyse_contract(
         # Get all document content for analysis
         scope = {"owner_id": user.id}
         if request.document_id:
-            ensure_owned_document(request.document_id, user.id)
+            await run_in_threadpool(ensure_owned_document, request.document_id, user.id)
             scope = {"$and": [{"owner_id": user.id}, {"document_id": request.document_id}]}
         data = await run_in_threadpool(rag_service.get_document_chunks, scope)
         if not data.get("documents"):
@@ -281,7 +281,7 @@ async def analyse_contract(
         if high_risks:
             summary_msg += f" including {len(high_risks)} HIGH risk clause(s)"
         summary_msg += f". Jurisdiction: {result['jurisdiction']}."
-        add_message(request.session_id, user.id, "assistant", summary_msg)
+        await run_in_threadpool(add_message, request.session_id, user.id, "assistant", summary_msg)
 
         return result
 
@@ -321,9 +321,9 @@ async def generate_document(
             jurisdiction=request.jurisdiction or "General"
         )
 
-        add_message(
-            request.session_id, user.id,
-            "assistant",
+        await run_in_threadpool(
+            add_message,
+            request.session_id, user.id, "assistant",
             f"Generated {request.document_type} ({request.jurisdiction}). Document is ready to copy or download."
         )
 
@@ -345,13 +345,13 @@ async def generate_document(
 # ─────────────────────────────────────────
 @router.get("/sessions")
 async def list_sessions(user: User = Depends(current_user)):
-    sessions = get_all_sessions(user.id)
+    sessions = await run_in_threadpool(get_all_sessions, user.id)
     return {"sessions": sessions, "total": len(sessions)}
 
 
 @router.get("/sessions/{session_id}")
 async def read_session(session_id: str, user: User = Depends(current_user)):
-    messages = get_session_messages(session_id, user.id)
+    messages = await run_in_threadpool(get_session_messages, session_id, user.id)
     if messages is None:
         raise HTTPException(404, "Session not found.")
     return {"session_id": session_id, "messages": messages}
@@ -359,7 +359,7 @@ async def read_session(session_id: str, user: User = Depends(current_user)):
 
 @router.delete("/sessions/{session_id}")
 async def remove_session(session_id: str, user: User = Depends(current_user)):
-    deleted = delete_session(session_id, user.id)
+    deleted = await run_in_threadpool(delete_session, session_id, user.id)
     if not deleted:
         raise HTTPException(status_code=404, detail=f"Session '{session_id}' not found.")
     return {"status": "deleted", "session_id": session_id}
