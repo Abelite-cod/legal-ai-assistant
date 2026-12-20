@@ -13,6 +13,7 @@ from app.models.schemas import AskRequest
 from app.utils import auth, session_manager
 from app.storage import pdf_storage
 from app.utils import rate_limit
+from app.services import retriever
 from fastapi import HTTPException
 
 
@@ -87,6 +88,27 @@ def test_pdf_upload_rejects_invalid_signature_and_cleans_file(tmp_path, monkeypa
 
 def test_rate_limit_rejects_excess_requests():
     rate_limit.reset_rate_limits()
+
+
+def test_vector_retrieval_filters_foreign_results_even_if_backend_ignores_filter(monkeypatch):
+    class TestDocument:
+        def __init__(self, page_content, metadata):
+            self.page_content = page_content
+            self.metadata = metadata
+
+    class UnreliableVectorStore:
+        def similarity_search(self, query, k, filter):
+            return [
+                TestDocument(page_content="private to owner-a", metadata={"owner_id": "owner-a", "document_id": "doc-a"}),
+                TestDocument(page_content="private to owner-b", metadata={"owner_id": "owner-b", "document_id": "doc-b"}),
+            ]
+
+        def get(self, where):
+            return {"documents": [], "metadatas": []}
+
+    monkeypatch.setattr(retriever, "bm25_index", {})
+    results = retriever.hybrid_retrieve("private", UnreliableVectorStore(), owner_id="owner-a")
+    assert [doc.page_content for doc in results] == ["private to owner-a"]
     rate_limit.enforce_rate_limit("test-account", 1, 60)
     with pytest.raises(HTTPException) as error:
         rate_limit.enforce_rate_limit("test-account", 1, 60)
