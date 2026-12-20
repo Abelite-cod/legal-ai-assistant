@@ -880,7 +880,7 @@ body { background: var(--bg); color: var(--text); }
     </div>
     <div style="display:flex;align-items:center;gap:8px;">
       <span class="doc-pill" id="docPill">📄 Doc ready</span>
-      <button class="menu-btn" onclick="logout()" title="Sign out" aria-label="Sign out" style="font-size:12px;min-width:auto;padding:8px;">Sign out</button>
+      <button class="menu-btn" id="authAction" onclick="handleAuthAction()" title="Sign in" aria-label="Sign in" style="font-size:12px;min-width:auto;padding:8px;">Sign in</button>
       <button class="new-chat-btn" onclick="createNewChat()" title="New chat">✏️ New Chat</button>
     </div>
   </div>
@@ -943,9 +943,9 @@ body { background: var(--bg); color: var(--text); }
   </div>
 </div><!-- end main-panel -->
 
-<div class="modal-overlay" id="authModal" style="display:flex;z-index:300;">
+<div class="modal-overlay" id="authModal" style="z-index:300;" onclick="if(event.target===this)closeAuthModal()">
   <div class="modal" style="max-width:420px;width:calc(100% - 32px);">
-    <div class="modal-header"><span class="modal-title">Welcome to Legal AI</span></div>
+    <div class="modal-header"><span class="modal-title">Welcome to Legal AI</span><button class="modal-close" onclick="closeAuthModal()" aria-label="Close sign in">✕</button></div>
     <div class="modal-body">
       <p style="color:var(--muted);font-size:13px;margin-bottom:16px;">Sign in to keep your conversations and documents private to your account.</p>
       <div class="form-group"><label class="form-label" for="authEmail">Email</label><input id="authEmail" class="form-select" type="email" autocomplete="email" maxlength="254"></div>
@@ -977,7 +977,7 @@ window.fetch = async (input, init = {}) => {
   if (response.status === 401 && !requestUrl.includes("/auth/")) {
     accessToken = "";
     sessionStorage.removeItem("legalai_access_token");
-    document.getElementById("authModal").style.display = "flex";
+    openAuthModal();
   }
   return response;
 };
@@ -1025,7 +1025,26 @@ function setAuthMode(mode) {
   document.getElementById("authError").textContent = "";
 }
 
-if (!accessToken) document.getElementById("authModal").style.display = "flex";
+function openAuthModal() {
+  document.getElementById("authModal").classList.add("open");
+}
+
+function closeAuthModal() {
+  document.getElementById("authModal").classList.remove("open");
+}
+
+function handleAuthAction() {
+  if (accessToken) logout();
+  else openAuthModal();
+}
+
+function updateAuthAction() {
+  const button = document.getElementById("authAction");
+  button.textContent = accessToken ? "Sign out" : "Sign in";
+  button.title = accessToken ? "Sign out" : "Sign in";
+  button.setAttribute("aria-label", button.title);
+}
+updateAuthAction();
 document.getElementById("authPassword").addEventListener("keydown", event => {
   if (event.key === "Enter") submitAuth();
 });
