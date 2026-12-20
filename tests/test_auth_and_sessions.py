@@ -90,7 +90,7 @@ def test_rate_limit_rejects_excess_requests():
     rate_limit.reset_rate_limits()
 
 
-def test_vector_retrieval_filters_foreign_results_even_if_backend_ignores_filter(monkeypatch):
+def test_vector_retrieval_enforces_owner_and_document_scope_if_backend_ignores_filter(monkeypatch):
     class TestDocument:
         def __init__(self, page_content, metadata):
             self.page_content = page_content
@@ -99,16 +99,18 @@ def test_vector_retrieval_filters_foreign_results_even_if_backend_ignores_filter
     class UnreliableVectorStore:
         def similarity_search(self, query, k, filter):
             return [
-                TestDocument(page_content="private to owner-a", metadata={"owner_id": "owner-a", "document_id": "doc-a"}),
+                TestDocument(page_content="selected contract", metadata={"owner_id": "owner-a", "document_id": "doc-a"}),
+                TestDocument(page_content="other contract same owner", metadata={"owner_id": "owner-a", "document_id": "doc-b"}),
                 TestDocument(page_content="private to owner-b", metadata={"owner_id": "owner-b", "document_id": "doc-b"}),
+                TestDocument(page_content="same doc id different owner", metadata={"owner_id": "owner-b", "document_id": "doc-a"}),
             ]
 
         def get(self, where):
             return {"documents": [], "metadatas": []}
 
     monkeypatch.setattr(retriever, "bm25_index", {})
-    results = retriever.hybrid_retrieve("private", UnreliableVectorStore(), owner_id="owner-a")
-    assert [doc.page_content for doc in results] == ["private to owner-a"]
+    results = retriever.hybrid_retrieve("contract", UnreliableVectorStore(), owner_id="owner-a", document_id="doc-a")
+    assert [doc.page_content for doc in results] == ["selected contract"]
     rate_limit.enforce_rate_limit("test-account", 1, 60)
     with pytest.raises(HTTPException) as error:
         rate_limit.enforce_rate_limit("test-account", 1, 60)
