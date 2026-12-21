@@ -5,8 +5,8 @@ python-multipart==0.0.12
 aiofiles==24.1.0
 
 # LangChain ecosystem
-langchain==0.3.13
-langchain-community==0.3.13
+# Keep the shared core on a release that includes fixes for recent security advisories.
+langchain-core==0.3.86
 langchain-text-splitters==0.3.3
 langchain-huggingface==0.1.2
 langchain-google-genai==2.1.4

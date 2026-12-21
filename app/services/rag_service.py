@@ -6,7 +6,6 @@ from app.services.intent_classifier import classify_intent
 from app.services.query_rewriter import rewrite_query
 
 from langchain_google_genai import ChatGoogleGenerativeAI
-from langchain_community.document_loaders import PyPDFLoader
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_chroma import Chroma
@@ -16,6 +15,8 @@ from pathlib import Path
 from starlette.concurrency import run_in_threadpool
 
 from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.documents import Document
+from app.utils.pdf_reader import load_pdf_pages
 from typing import List, Dict, Any, Optional
 from dotenv import load_dotenv
 
@@ -244,11 +245,11 @@ class GeminiRAGService:
         db.add(record)
         db.commit()
         try:
-            docs = PyPDFLoader(str(file_path)).load()
-            if not docs:
+            pages = load_pdf_pages(file_path)
+            if not pages:
                 raise ValueError("PDF contains no readable pages.")
-            if len(docs) > 500:
-                raise ValueError("PDF exceeds the 500-page limit.")
+            docs = [Document(page_content=text, metadata={"page": page_number})
+                    for page_number, text in pages]
 
             splitter = RecursiveCharacterTextSplitter(
                 chunk_size=400,
