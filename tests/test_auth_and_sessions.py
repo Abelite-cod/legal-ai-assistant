@@ -15,6 +15,7 @@ from app.storage import pdf_storage
 from app.utils import rate_limit
 from app.utils import document_access
 from app.utils.upload_limits import UploadBodyLimitMiddleware
+from app.services.risk_output import deduplicate_risks, parse_risks
 from app.services import retriever
 from fastapi import HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
@@ -210,6 +211,28 @@ def test_upload_body_limit_rejects_chunked_body_before_full_parse():
 
     responses = asyncio.run(exercise())
     assert responses[0]["status"] == 413
+
+
+def test_risk_parser_rejects_malformed_findings_and_bounds_fields():
+    raw = "\n".join([
+        "RISK: Liability | LEVEL: high | EXPLANATION: Cap is missing. | PHRASE: 'any and all losses | without limit'",
+        "RISK: Unknown | LEVEL: CRITICAL | EXPLANATION: Invalid level. | PHRASE: text",
+        "RISK: Termination | LEVEL: LOW | EXPLANATION: | PHRASE: text",
+        f"RISK: {'x' * 200} | LEVEL: MEDIUM | EXPLANATION: {'y' * 1000} | PHRASE: {'z' * 700}",
+    ])
+    parsed = parse_risks(raw)
+    assert len(parsed) == 2
+    assert parsed[0]["level"] == "HIGH"
+    assert parsed[0]["phrase"] == "'any and all losses | without limit'"
+    assert len(parsed[1]["clause_type"]) == 120
+    assert len(parsed[1]["explanation"]) == 800
+    assert len(parsed[1]["phrase"]) == 500
+
+
+def test_risk_deduplication_keeps_a_valid_finding_once():
+    finding = {"clause_type": "Liability", "level": "HIGH", "explanation": "No cap.", "phrase": "all losses"}
+    same_finding = {**finding, "level": "MEDIUM"}
+    assert deduplicate_risks([finding, same_finding]) == [finding]
 
 
 def test_database_initializer_upgrades_legacy_conversations(tmp_path):

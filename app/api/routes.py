@@ -277,7 +277,8 @@ async def analyse_contract(
         # Post result as a chat message
         risk_count = len(result["risks"])
         high_risks = [r for r in result["risks"] if r["level"] == "HIGH"]
-        summary_msg = f"Contract Risk Analysis complete. Found {risk_count} issue(s)"
+        status_label = "complete" if result.get("analysis_status") == "complete" else "incomplete; manual review required"
+        summary_msg = f"Contract Risk Analysis {status_label}. Found {risk_count} structured issue(s)"
         if high_risks:
             summary_msg += f" including {len(high_risks)} HIGH risk clause(s)"
         summary_msg += f". Jurisdiction: {result['jurisdiction']}."
