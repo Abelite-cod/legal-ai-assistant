@@ -54,6 +54,13 @@ def test_register_and_login_store_only_password_hash(tmp_path, monkeypatch):
     signed_in = auth.login_user("lawyer@example.com", "strong-password-123")
     assert signed_in["email"] == created["email"]
 
+    checked_hashes = []
+    monkeypatch.setattr(auth, "_check_password", lambda password, encoded: checked_hashes.append(encoded) or False)
+    with pytest.raises(HTTPException) as error:
+        auth.login_user("unknown@example.com", "wrong-password")
+    assert error.value.status_code == 401
+    assert checked_hashes == [auth._DUMMY_PASSWORD_HASH]
+
     db = factory()
     try:
         user = db.query(User).filter_by(email="lawyer@example.com").one()

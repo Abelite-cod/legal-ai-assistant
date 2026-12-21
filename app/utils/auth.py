@@ -69,6 +69,10 @@ def _check_password(password: str, encoded: str) -> bool:
         return False
 
 
+# Keep login work approximately equal for existing and unknown addresses.
+_DUMMY_PASSWORD_HASH = _password_hash(secrets.token_urlsafe(32))
+
+
 def _issue_token(user_id: str) -> str:
     payload = f"{user_id}:{int(time.time()) + TOKEN_TTL_SECONDS}".encode()
     body = _b64(payload)
@@ -112,7 +116,9 @@ def login_user(email: str, password: str):
     db = SessionLocal()
     try:
         user = db.query(User).filter_by(email=email.strip().lower()).first()
-        if not user or not _check_password(password, user.password_hash):
+        password_hash = user.password_hash if user else _DUMMY_PASSWORD_HASH
+        password_matches = _check_password(password, password_hash)
+        if not user or not password_matches:
             raise HTTPException(401, "Email or password is incorrect.")
         return {"access_token": _issue_token(user.id), "token_type": "bearer", "email": user.email}
     finally:
