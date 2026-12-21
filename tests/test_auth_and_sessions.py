@@ -8,13 +8,16 @@ from sqlalchemy.orm import sessionmaker
 
 from app.db import Base, initialize_database
 from app.models.db_models import Conversation, Message
-from app.models.db_models import User
+from app.models.db_models import LegalDocument, User
 from app.models.schemas import AskRequest
 from app.utils import auth, session_manager
 from app.storage import pdf_storage
 from app.utils import rate_limit
+from app.utils import document_access
+from app.utils.upload_limits import UploadBodyLimitMiddleware
 from app.services import retriever
 from fastapi import HTTPException
+from fastapi.security import HTTPAuthorizationCredentials
 
 
 def test_auth_password_hash_and_signed_token(monkeypatch):
@@ -53,6 +56,11 @@ def test_register_and_login_store_only_password_hash(tmp_path, monkeypatch):
     assert auth._decode_token(created["access_token"])
     signed_in = auth.login_user("lawyer@example.com", "strong-password-123")
     assert signed_in["email"] == created["email"]
+    auth.revoke_token(created["access_token"])
+    with pytest.raises(HTTPException) as revoked_error:
+        auth.current_user(HTTPAuthorizationCredentials(scheme="Bearer", credentials=created["access_token"]))
+    assert revoked_error.value.status_code == 401
+    assert auth._decode_token(signed_in["access_token"])  # another login remains valid
 
     checked_hashes = []
     monkeypatch.setattr(auth, "_check_password", lambda password, encoded: checked_hashes.append(encoded) or False)
@@ -152,6 +160,56 @@ def test_conversation_history_and_delete_are_owner_scoped(tmp_path, monkeypatch)
     assert session_manager.get_history("shared-id", "owner-a")[0]["content"] == "private question"
     assert session_manager.delete_session("shared-id", "owner-a") is True
     engine.dispose()
+
+
+def test_document_access_returns_not_found_for_another_owner(tmp_path, monkeypatch):
+    engine = create_engine(f"sqlite:///{tmp_path / 'documents.db'}")
+    Base.metadata.create_all(bind=engine)
+    factory = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    monkeypatch.setattr(document_access, "SessionLocal", factory)
+    db = factory()
+    try:
+        db.add(LegalDocument(id="doc-owned-by-a", owner_id="owner-a", filename="contract.pdf",
+                             storage_path="private/contract.pdf", status="ready"))
+        db.commit()
+    finally:
+        db.close()
+
+    document_access.ensure_owned_document("doc-owned-by-a", "owner-a")
+    with pytest.raises(HTTPException) as error:
+        document_access.ensure_owned_document("doc-owned-by-a", "owner-b")
+    assert error.value.status_code == 404
+    engine.dispose()
+
+
+def test_upload_body_limit_rejects_chunked_body_before_full_parse():
+    async def consume_request(scope, receive, send):
+        while True:
+            message = await receive()
+            if not message.get("more_body", False):
+                break
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"ok"})
+
+    async def exercise():
+        messages = iter([
+            {"type": "http.request", "body": b"12345", "more_body": True},
+            {"type": "http.request", "body": b"67890", "more_body": False},
+        ])
+        responses = []
+        async def capture(message):
+            responses.append(message)
+
+        middleware = UploadBodyLimitMiddleware(consume_request, max_bytes=8)
+        await middleware(
+            {"type": "http", "path": "/upload_pdf", "method": "POST", "headers": []},
+            lambda: asyncio.sleep(0, result=next(messages)),
+            capture,
+        )
+        return responses
+
+    responses = asyncio.run(exercise())
+    assert responses[0]["status"] == 413
 
 
 def test_database_initializer_upgrades_legacy_conversations(tmp_path):

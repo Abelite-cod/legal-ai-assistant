@@ -175,6 +175,7 @@ Open **http://localhost:8000**
 | `GET`    | `/document_types` | List supported document types                |
 | `POST`   | `/auth/register`  | Create an account                            |
 | `POST`   | `/auth/login`     | Sign in and receive a bearer token           |
+| `POST`   | `/auth/logout`    | Revoke the current bearer token              |
 | `GET`    | `/documents`      | List the current user's uploaded documents   |
 | `DELETE` | `/documents/{id}` | Delete an owned uploaded document            |
 | `GET`    | `/docs`           | Interactive API documentation (Swagger UI)   |

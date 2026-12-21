@@ -13,7 +13,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.exc import IntegrityError
 
 from app.db import SessionLocal
-from app.models.db_models import User
+from app.models.db_models import RevokedToken, User
 
 bearer = HTTPBearer(auto_error=False)
 TOKEN_TTL_SECONDS = 60 * 60 * 12
@@ -94,6 +94,22 @@ def _decode_token(token: str) -> str:
         raise HTTPException(401, "Invalid or expired authentication token.") from exc
 
 
+def revoke_token(token: str) -> None:
+    """Persist only a token digest so a logged-out bearer token stops working."""
+    _decode_token(token)
+    body = token.split(".", 1)[0]
+    expiry = int(base64.urlsafe_b64decode(body + "==").decode().rsplit(":", 1)[1])
+    token_hash = hashlib.sha256(token.encode()).hexdigest()
+    db = SessionLocal()
+    try:
+        db.query(RevokedToken).filter(RevokedToken.expires_at < int(time.time())).delete(synchronize_session=False)
+        if db.query(RevokedToken.token_hash).filter_by(token_hash=token_hash).first() is None:
+            db.add(RevokedToken(token_hash=token_hash, expires_at=expiry))
+            db.commit()
+    finally:
+        db.close()
+
+
 def register_user(email: str, password: str):
     normalized = email.strip().lower()
     if len(password) < 12:
@@ -129,8 +145,11 @@ def current_user(credentials: HTTPAuthorizationCredentials = Depends(bearer)):
     if credentials is None:
         raise HTTPException(401, "Authentication required.", headers={"WWW-Authenticate": "Bearer"})
     user_id = _decode_token(credentials.credentials)
+    token_hash = hashlib.sha256(credentials.credentials.encode()).hexdigest()
     db = SessionLocal()
     try:
+        if db.query(RevokedToken.token_hash).filter_by(token_hash=token_hash).first() is not None:
+            raise HTTPException(401, "Session has been signed out.")
         user = db.query(User).filter_by(id=user_id).first()
         if user is None:
             raise HTTPException(401, "Account no longer exists.")

@@ -15,6 +15,8 @@ import os
 from app.api import routes
 from app.db import engine, initialize_database
 from app.utils.auth import ensure_auth_secret
+from app.storage.pdf_storage import MAX_UPLOAD_BYTES
+from app.utils.upload_limits import UploadBodyLimitMiddleware
 
 initialize_database()
 
@@ -26,6 +28,10 @@ app = FastAPI(
 )
 
 _audit_logger = logging.getLogger("legal_ai.http")
+
+# Include multipart framing headroom while rejecting oversized requests before
+# Starlette spools their file part to temporary storage.
+app.add_middleware(UploadBodyLimitMiddleware, max_bytes=MAX_UPLOAD_BYTES + 256 * 1024)
 
 
 @app.middleware("http")

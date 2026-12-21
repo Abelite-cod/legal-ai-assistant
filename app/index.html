@@ -1049,13 +1049,20 @@ document.getElementById("authPassword").addEventListener("keydown", event => {
   if (event.key === "Enter") submitAuth();
 });
 
-function logout() {
-  sessionStorage.removeItem("legalai_access_token");
-  sessionStorage.removeItem("legalai_account_email");
-  accessToken = "";
-  accountEmail = "";
-  currentDocumentId = "";
-  window.location.reload();
+async function logout() {
+  const token = accessToken;
+  try {
+    if (token) await rawFetch(`${API_BASE}/auth/logout`, { method: "POST", headers: { Authorization: `Bearer ${token}` } });
+  } catch (e) {
+    console.warn("Server sign-out could not be confirmed.");
+  } finally {
+    sessionStorage.removeItem("legalai_access_token");
+    sessionStorage.removeItem("legalai_account_email");
+    accessToken = "";
+    accountEmail = "";
+    currentDocumentId = "";
+    window.location.reload();
+  }
 }
 
 // ── STATE ─────────────────────────────────────────────────────

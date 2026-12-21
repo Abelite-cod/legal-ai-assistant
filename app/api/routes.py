@@ -11,13 +11,15 @@ from app.services.rag_service import GeminiRAGService
 from app.services.risk_analyser import analyse_contract_risks
 from app.services.doc_generator import generate_legal_document, DOCUMENT_TYPES
 from app.utils.session_manager import get_history, get_session_messages, add_message, get_all_sessions, delete_session
-from app.utils.auth import current_user, register_user, login_user
+from app.utils.auth import bearer, current_user, register_user, login_user, revoke_token
+from app.utils.document_access import ensure_owned_document
 from app.utils.rate_limit import enforce_rate_limit
 from app.models.db_models import User
 from app.models.db_models import LegalDocument
 from app.db import SessionLocal
 from pathlib import Path
 from starlette.concurrency import iterate_in_threadpool, run_in_threadpool
+from fastapi.security import HTTPAuthorizationCredentials
 import json
 import hashlib
 
@@ -52,19 +54,17 @@ async def auth_login(payload: AuthPayload):
     return await run_in_threadpool(login_user, payload.email, payload.password)
 
 
+@router.post("/auth/logout")
+async def auth_logout(
+    credentials: HTTPAuthorizationCredentials = Depends(bearer),
+    user: User = Depends(current_user)
+):
+    await run_in_threadpool(revoke_token, credentials.credentials)
+    return {"status": "signed_out"}
+
+
 def get_rag_service():
     return rag_service
-
-
-def ensure_owned_document(document_id: str | None, user_id: str):
-    if not document_id:
-        return
-    db = SessionLocal()
-    try:
-        if not db.query(LegalDocument.id).filter_by(id=document_id, owner_id=user_id).first():
-            raise HTTPException(404, "Document not found.")
-    finally:
-        db.close()
 
 
 @router.get("/documents")
