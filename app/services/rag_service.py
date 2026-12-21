@@ -32,6 +32,7 @@ LLM_MODEL = "gemini-flash-lite-latest"
 
 MAX_CONTEXT_CHARS = 12000
 MAX_CACHE_SIZE = 200
+UNVERIFIED_LEGAL_SOURCE_NOTICE = "Source status: No authoritative legal source was checked for this response."
 
 
 # -------------------------
@@ -134,6 +135,7 @@ Rules:
 - Do not use markdown symbols (*, #)
 - Be concise and practical
 - Do not invent case names, statutory sections, quotations, or citations. If authoritative sources are unavailable, say so and answer cautiously.
+- This answer path has no retrieved authoritative legal materials. Do not give statute section numbers, case citations, or quotations as verified law; explain when a current authority lookup is needed.
 - This is general legal information, not legal advice. Recommend consulting a qualified lawyer for decisions.
 
 Conversation:
@@ -302,8 +304,8 @@ class GeminiRAGService:
         if intent == "document_query":
             return answer + "\n\nDo you want me to extract key clauses?"
 
-        if intent == "legal_question":
-            return answer + "\n\nSource status: No authoritative legal source was checked for this response."
+        if intent in {"legal_question", "emotional_distress"}:
+            return UNVERIFIED_LEGAL_SOURCE_NOTICE + "\n\n" + answer
 
         return answer
 
@@ -485,6 +487,7 @@ Rules:
 - Do not use markdown symbols (*, #)
 - Be concise and practical
 - Do not invent legal authorities, quotations, or citations. State when authoritative sources are unavailable.
+- This answer path has no retrieved authoritative legal materials. Do not give statute section numbers, case citations, or quotations as verified law; explain when a current authority lookup is needed.
 - This is general legal information, not legal advice. Recommend consulting a qualified lawyer for decisions.
 
 Conversation:
@@ -493,13 +496,13 @@ Conversation:
 User:
 {question}
 """
+            yield UNVERIFIED_LEGAL_SOURCE_NOTICE + "\n\n"
             for chunk in self.llm.stream([HumanMessage(content=prompt)]):
                 text = getattr(chunk, "content", "")
                 if text:
                     # Strip markdown symbols inline
                     text = re.sub(r"(\*\*|\*|#{1,6}\s*)", "", text)
                     yield text
-            yield "\n\nSource status: No authoritative legal source was checked for this response."
             return
 
         # Document query — stream after retrieval
