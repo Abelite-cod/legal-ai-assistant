@@ -328,7 +328,7 @@ class GeminiRAGService:
         if key in self.cache:
             return self.cache[key]
 
-        intent = classify_intent(question)
+        intent = classify_intent(question, document_selected=bool(document_id))
 
         conversation_text = "\n".join(
             f"{m['role'].upper()}: {m['content']}" for m in history
@@ -413,6 +413,9 @@ class GeminiRAGService:
 Context:
 {context}
 
+Conversation:
+{conversation_text}
+
 Question:
 {question}
 """)
@@ -464,7 +467,7 @@ Question:
         Falls back to non-streaming for conversation/greeting intents.
         """
         history = history or []
-        intent = classify_intent(question)
+        intent = classify_intent(question, document_selected=bool(document_id))
 
         conversation_text = "\n".join(
             f"{m['role'].upper()}: {m['content']}" for m in history
@@ -529,7 +532,7 @@ User:
 
             messages = [
                 SystemMessage(content=_build_system_prompt()),
-                HumanMessage(content=f"Context:\n{context}\n\nQuestion:\n{question}")
+                HumanMessage(content=f"Context:\n{context}\n\nConversation:\n{conversation_text}\n\nQuestion:\n{question}")
             ]
 
             for chunk in self.llm.stream(messages):

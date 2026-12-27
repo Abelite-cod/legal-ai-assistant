@@ -265,7 +265,7 @@ async def analyse_contract(
             raise HTTPException(status_code=400, detail="Document is empty or could not be read.")
 
         # Bound cost while scanning multiple windows across the selected document.
-        full_text = "\n".join(data["documents"])[:60000]
+        full_text = "\n".join(data["documents"])
 
         result = await run_in_threadpool(
             analyse_contract_risks,
@@ -282,6 +282,8 @@ async def analyse_contract(
         if high_risks:
             summary_msg += f" including {len(high_risks)} HIGH risk clause(s)"
         summary_msg += f". Jurisdiction: {result['jurisdiction']}."
+        if result.get("coverage", {}).get("truncated"):
+            summary_msg += " Only part of the indexed text was analysed. Review the remainder manually."
         await run_in_threadpool(add_message, request.session_id, user.id, "assistant", summary_msg)
 
         return result

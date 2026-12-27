@@ -46,7 +46,7 @@ PRIORITY_ORDER = [
 ]
 
 
-def classify_intent(question: str, debug: bool = False) -> str:
+def classify_intent(question: str, debug: bool = False, document_selected: bool = False) -> str:
     q = question.lower().strip()
 
     scores: Dict[str, int] = {intent: 0 for intent in INTENT_RULES}
@@ -60,6 +60,15 @@ def classify_intent(question: str, debug: bool = False) -> str:
         print("Intent scores:", scores)
 
     max_score = max(scores.values())
+
+    # A selected document supplies the context for follow-up questions such as
+    # "What does this mean for me?" Keep ordinary greetings conversational.
+    if document_selected:
+        conversational = re.fullmatch(
+            r"(?:hi|hello|hey|greetings|good (?:morning|afternoon|evening)|how are you|what(?:'s| is) up)[!?.\s]*", q
+        )
+        if not conversational:
+            return "document_query"
 
     if max_score == 0:
         return "legal_question"  # safe fallback — most queries are legal

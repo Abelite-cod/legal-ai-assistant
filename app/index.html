@@ -1745,6 +1745,15 @@ if ('serviceWorker' in navigator && window.location.protocol !== 'file:') {
     </div>
     <div class="modal-body">
       <div class="form-group">
+        <label class="form-label" for="savedDraftSelect">Saved drafts on this device</label>
+        <select class="form-select" id="savedDraftSelect"></select>
+        <div class="draft-actions">
+          <button type="button" onclick="loadSavedDraft()">Open saved draft</button>
+          <button type="button" onclick="deleteSavedDraft()">Delete saved draft</button>
+        </div>
+        <p style="font-size:12px;color:var(--muted);margin-top:6px;">Saved drafts stay in this browser on this device.</p>
+      </div>
+      <div class="form-group">
         <label class="form-label" for="docTypeSelect">Document Type</label>
         <select class="form-select" id="docTypeSelect" onchange="updateDraftGuidance()">
           <option value="Non-Disclosure Agreement (NDA)">Non-Disclosure Agreement (NDA)</option>
@@ -1768,7 +1777,9 @@ if ('serviceWorker' in navigator && window.location.protocol !== 'file:') {
         <div class="draft-actions">
           <button type="button" onclick="copyDocument(this)">Copy draft</button>
           <button type="button" onclick="downloadDocument()">Download text</button>
+          <button type="button" onclick="saveCurrentDraft()">Save draft</button>
         </div>
+        <p id="draftSaveStatus" role="status" style="font-size:12px;color:var(--muted);margin-top:6px;"></p>
       </div>
     </div>
     <div class="modal-footer">
@@ -1884,9 +1895,11 @@ function renderRiskResults(data) {
   const incompleteNotice = data.analysis_status === "incomplete"
     ? '<p role="alert" style="color:var(--danger);font-size:13px;margin-bottom:10px;">⚠️ This analysis was incomplete. Do not treat it as a clean review; check the contract manually.</p>'
     : "";
+  const coverage = data.coverage;
+  const coverageNotice = coverage ? `<p style="font-size:12px;color:var(--muted);margin-bottom:10px;">Indexed text submitted for review: ${esc(coverage.reviewed_characters)} of ${esc(coverage.indexed_characters)} characters. Indexed chunks may overlap.${coverage.truncated ? " <strong>Partial coverage. Review the remaining text manually.</strong>" : ""}</p>` : "";
 
   if (!data.risks || data.risks.length === 0) {
-    results.innerHTML = `
+    results.innerHTML = coverageNotice + `
       <div style="text-align:center;padding:20px;color:var(--success);">
         <div style="font-size:32px;margin-bottom:8px;">${data.analysis_status === "incomplete" ? "⚠️" : "✅"}</div>
         <div style="font-weight:600;">${data.analysis_status === "incomplete" ? "Analysis incomplete" : "No significant risks found"}</div>
@@ -1900,7 +1913,7 @@ function renderRiskResults(data) {
   const med  = data.risks.filter(r => r.level === "MEDIUM").length;
   const low  = data.risks.filter(r => r.level === "LOW").length;
 
-  let html = incompleteNotice + `
+  let html = coverageNotice + incompleteNotice + `
     <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;">
       ${high ? `<span style="background:rgba(239,68,68,0.15);color:#ef4444;padding:4px 10px;border-radius:20px;font-size:12px;font-weight:600;">${high} HIGH</span>` : ""}
       ${med  ? `<span style="background:rgba(245,158,11,0.15);color:#f59e0b;padding:4px 10px;border-radius:20px;font-size:12px;font-weight:600;">${med} MEDIUM</span>` : ""}
@@ -1939,10 +1952,76 @@ function updateDraftGuidance() {
   document.getElementById("draftGuidance").textContent = draftGuidance[type] || "Include the relevant parties and terms.";
 }
 
+const savedDraftKey = () => `legalai_saved_drafts_${accountEmail || "guest"}`;
+
+function readSavedDrafts() {
+  try {
+    const drafts = JSON.parse(localStorage.getItem(savedDraftKey()) || "[]");
+    return Array.isArray(drafts) ? drafts : [];
+  } catch (_) { return []; }
+}
+
+function refreshSavedDrafts(selected = "") {
+  const select = document.getElementById("savedDraftSelect");
+  select.replaceChildren(new Option("Select a saved draft", ""));
+  for (const draft of readSavedDrafts()) {
+    const date = new Date(draft.updated).toLocaleString();
+    select.add(new Option(`${draft.type} · ${date}`, draft.id));
+  }
+  select.value = selected;
+}
+
+function saveCurrentDraft() {
+  const editor = document.getElementById("docOutputText");
+  const status = document.getElementById("draftSaveStatus");
+  if (!editor.value.trim()) return;
+  const drafts = readSavedDrafts();
+  const id = editor.dataset.draftId || `draft_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const draft = { id, type: editor.dataset.documentType || "Legal draft", text: editor.value,
+    details: editor.dataset.details || "", jurisdiction: editor.dataset.jurisdiction || "General", updated: new Date().toISOString() };
+  try {
+    localStorage.setItem(savedDraftKey(), JSON.stringify([draft, ...drafts.filter(item => item.id !== id)]));
+    editor.dataset.draftId = id;
+    refreshSavedDrafts(id);
+    status.textContent = "Draft saved on this device.";
+  } catch (_) { status.textContent = "Could not save. Download a copy instead."; }
+}
+
+function loadSavedDraft() {
+  const id = document.getElementById("savedDraftSelect").value;
+  const draft = readSavedDrafts().find(item => item.id === id);
+  if (!draft) return;
+  const editor = document.getElementById("docOutputText");
+  if (editor.value && editor.value !== draft.text && !confirm("Replace the current draft in the editor?")) return;
+  editor.value = draft.text;
+  editor.dataset.draftId = draft.id;
+  editor.dataset.documentType = draft.type;
+  editor.dataset.jurisdiction = draft.jurisdiction;
+  editor.dataset.details = draft.details || "";
+  document.getElementById("docTypeSelect").value = draft.type;
+  document.getElementById("docDetails").value = draft.details || "";
+  document.getElementById("genOutput").style.display = "block";
+  document.getElementById("draftSaveStatus").textContent = `Opened draft for ${draft.jurisdiction}.`;
+  updateDraftGuidance();
+}
+
+function deleteSavedDraft() {
+  const id = document.getElementById("savedDraftSelect").value;
+  if (!id || !confirm("Delete this saved draft from this browser?")) return;
+  try {
+    localStorage.setItem(savedDraftKey(), JSON.stringify(readSavedDrafts().filter(item => item.id !== id)));
+    const editor = document.getElementById("docOutputText");
+    if (editor.dataset.draftId === id) delete editor.dataset.draftId;
+    refreshSavedDrafts();
+    document.getElementById("draftSaveStatus").textContent = "Saved draft deleted.";
+  } catch (_) { document.getElementById("draftSaveStatus").textContent = "Could not delete the saved draft."; }
+}
+
 function openDocGenerator() {
   closeAttach();
   document.getElementById("genModal").classList.add("open");
   updateDraftGuidance();
+  refreshSavedDrafts();
 }
 
 function closeGenModal() {
@@ -1985,6 +2064,10 @@ async function generateDocument() {
     const data = await res.json();
     outputText.value = data.document;
     outputText.dataset.documentType = data.document_type;
+    outputText.dataset.jurisdiction = data.jurisdiction;
+    outputText.dataset.details = details;
+    delete outputText.dataset.draftId;
+    document.getElementById("draftSaveStatus").textContent = "";
     output.style.display = "block";
 
     // Post to chat
