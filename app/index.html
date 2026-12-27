@@ -721,6 +721,9 @@ body {
   overflow-y: auto;
   font-family: 'Courier New', monospace;
 }
+.doc-output-editor { width: 100%; min-height: 240px; max-height: 45vh; resize: vertical; }
+.draft-actions { display: flex; gap: 8px; margin-top: 8px; }
+.draft-actions button { flex: 1; padding: 10px; background: var(--surface2); border: 1px solid var(--border); border-radius: 10px; color: var(--text); cursor: pointer; font-size: 13px; font-weight: 600; }
 
 /* ── SCROLLBAR ───────────────────────────── */
 ::-webkit-scrollbar { width: 3px; }
@@ -1742,8 +1745,8 @@ if ('serviceWorker' in navigator && window.location.protocol !== 'file:') {
     </div>
     <div class="modal-body">
       <div class="form-group">
-        <label class="form-label">Document Type</label>
-        <select class="form-select" id="docTypeSelect">
+        <label class="form-label" for="docTypeSelect">Document Type</label>
+        <select class="form-select" id="docTypeSelect" onchange="updateDraftGuidance()">
           <option value="Non-Disclosure Agreement (NDA)">Non-Disclosure Agreement (NDA)</option>
           <option value="Demand Letter">Demand Letter</option>
           <option value="Tenancy Agreement">Tenancy Agreement</option>
@@ -1755,13 +1758,17 @@ if ('serviceWorker' in navigator && window.location.protocol !== 'file:') {
         </select>
       </div>
       <div class="form-group">
-        <label class="form-label">Details</label>
+        <label class="form-label" for="docDetails">Details</label>
         <textarea class="form-textarea" id="docDetails" placeholder="Describe the parties involved, key terms, dates, amounts, and any specific requirements..."></textarea>
+        <p id="draftGuidance" style="font-size:12px;color:var(--muted);margin-top:6px;line-height:1.5;"></p>
       </div>
       <div id="genOutput" style="display:none;">
-        <label class="form-label">Generated Document</label>
-        <div class="doc-output" id="docOutputText"></div>
-        <button onclick="copyDocument()" style="margin-top:8px;width:100%;padding:10px;background:var(--surface2);border:1px solid var(--border);border-radius:10px;color:var(--text);cursor:pointer;font-size:13px;font-weight:600;">📋 Copy Document</button>
+        <label class="form-label" for="docOutputText">Generated draft · editable</label>
+        <textarea class="doc-output doc-output-editor" id="docOutputText"></textarea>
+        <div class="draft-actions">
+          <button type="button" onclick="copyDocument(this)">Copy draft</button>
+          <button type="button" onclick="downloadDocument()">Download text</button>
+        </div>
       </div>
     </div>
     <div class="modal-footer">
@@ -1916,11 +1923,26 @@ function renderRiskResults(data) {
 }
 
 // ── DOCUMENT GENERATOR ────────────────────────────────────────
+const draftGuidance = {
+  "Non-Disclosure Agreement (NDA)": "Include the parties, purpose of disclosure, information covered, and confidentiality period.",
+  "Demand Letter": "Include the recipient, issue, requested action or payment, and response deadline.",
+  "Tenancy Agreement": "Include landlord and tenant names, property address, rent, deposit, and tenancy dates.",
+  "Employment Offer Letter": "Include the employer, candidate, role, salary, start date, and key benefits.",
+  "Freelance Service Agreement": "Include the parties, scope, deliverables, fees, timeline, and ownership terms.",
+  "Simple Loan Agreement": "Include the lender, borrower, principal, interest if any, and repayment schedule.",
+  "Letter Before Action": "Include the parties, relevant events, requested remedy, and proposed response date.",
+  "Privacy Policy": "Include the business, services, data collected, purposes, retention, and contact details."
+};
+
+function updateDraftGuidance() {
+  const type = document.getElementById("docTypeSelect").value;
+  document.getElementById("draftGuidance").textContent = draftGuidance[type] || "Include the relevant parties and terms.";
+}
+
 function openDocGenerator() {
   closeAttach();
   document.getElementById("genModal").classList.add("open");
-  document.getElementById("genOutput").style.display = "none";
-  document.getElementById("docOutputText").textContent = "";
+  updateDraftGuidance();
 }
 
 function closeGenModal() {
@@ -1941,7 +1963,6 @@ async function generateDocument() {
 
   btn.disabled = true;
   btn.textContent = "⏳ Generating...";
-  output.style.display = "none";
 
   try {
     const res = await fetch(`${API_BASE}/generate`, {
@@ -1962,7 +1983,8 @@ async function generateDocument() {
     }
 
     const data = await res.json();
-    outputText.textContent = data.document;
+    outputText.value = data.document;
+    outputText.dataset.documentType = data.document_type;
     output.style.display = "block";
 
     // Post to chat
@@ -1976,13 +1998,28 @@ async function generateDocument() {
   }
 }
 
-function copyDocument() {
-  const text = document.getElementById("docOutputText").textContent;
-  navigator.clipboard.writeText(text).then(() => {
-    const btn = event.target;
-    btn.textContent = "✅ Copied!";
-    setTimeout(() => { btn.textContent = "📋 Copy Document"; }, 2000);
-  });
+async function copyDocument(button) {
+  const text = document.getElementById("docOutputText").value;
+  try {
+    await navigator.clipboard.writeText(text);
+    button.textContent = "Copied";
+  } catch (_) {
+    button.textContent = "Copy unavailable";
+  }
+  setTimeout(() => { button.textContent = "Copy draft"; }, 2000);
+}
+
+function downloadDocument() {
+  const editor = document.getElementById("docOutputText");
+  const name = (editor.dataset.documentType || "Legal draft").replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "");
+  const url = URL.createObjectURL(new Blob([editor.value], { type: "text/plain;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${name || "Legal-draft"}.txt`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 // Patch sendMessage to include jurisdiction
