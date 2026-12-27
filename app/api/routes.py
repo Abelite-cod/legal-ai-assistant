@@ -220,6 +220,9 @@ async def ask_stream(
                 owner_id=user.id,
                 document_id=request.document_id
             )):
+                if chunk.startswith("\n\nSource references: "):
+                    sources = json.loads(chunk.split(": ", 1)[1])
+                    continue
                 if chunk.startswith("\n\nSources: "):
                     sources = [item.strip() for item in chunk.split(": ", 1)[1].split("; ") if item.strip()]
                     continue

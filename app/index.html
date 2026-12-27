@@ -400,6 +400,8 @@ body {
   align-items: center;
   gap: 4px;
 }
+.source-link { border: 0; background: transparent; color: #176b5b; text-decoration: underline; cursor: pointer; font: inherit; text-align: left; }
+.sources-tag { flex-wrap: wrap; }
 
 /* Typing indicator */
 .typing-row {
@@ -1364,12 +1366,7 @@ function appendMsg(role, text, sources = [], save_ = true) {
     msg.innerHTML = formatText(text);
     content.appendChild(msg);
 
-    if (sources && sources.length) {
-      const src = document.createElement("div");
-      src.className = "sources-tag";
-      src.textContent = `📄 Sources: ${sources.join(", ")}`;
-      content.appendChild(src);
-    }
+    appendSources(content, sources);
     addResponseCopy(content, text);
 
     row.appendChild(avatar);
@@ -1387,6 +1384,39 @@ function appendMsg(role, text, sources = [], save_ = true) {
   }
 
   area.scrollTop = area.scrollHeight;
+}
+
+function appendSources(content, sources) {
+  if (!Array.isArray(sources) || !sources.length) return;
+  const list = document.createElement("div");
+  list.className = "sources-tag";
+  list.append("Sources ");
+  for (const source of sources) {
+    if (typeof source === "string" || !source?.excerpt) {
+      const label = document.createElement("span");
+      label.textContent = typeof source === "string" ? source : source?.label || "Source";
+      list.append(label);
+      continue;
+    }
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "source-link";
+    button.textContent = source.label || "View passage";
+    button.onclick = () => showSourcePassage(source);
+    list.append(button);
+  }
+  content.appendChild(list);
+}
+
+function showSourcePassage(source) {
+  document.getElementById("sourceTitle").textContent = source.label || "Source passage";
+  document.getElementById("sourceExcerpt").textContent = source.excerpt;
+  document.getElementById("sourceModal").classList.add("open");
+  document.getElementById("sourceClose").focus();
+}
+
+function closeSourcePassage() {
+  document.getElementById("sourceModal").classList.remove("open");
 }
 
 function addResponseCopy(content, text) {
@@ -1525,12 +1555,7 @@ async function sendMessage() {
           }
 
           if (payload.done) {
-            if (payload.sources && payload.sources.length) {
-              const sourceTag = document.createElement("div");
-              sourceTag.className = "sources-tag";
-              sourceTag.textContent = `📄 Sources: ${payload.sources.join(", ")}`;
-              content.appendChild(sourceTag);
-            }
+            appendSources(content, payload.sources);
             addResponseCopy(content, fullText);
             // Save to local storage
             if (currentId) {
@@ -1713,6 +1738,19 @@ if ('serviceWorker' in navigator && window.location.protocol !== 'file:') {
   });
 }
 </script>
+
+<div class="modal-overlay" id="sourceModal" onclick="if(event.target===this)closeSourcePassage()">
+  <section class="modal" role="dialog" aria-modal="true" aria-labelledby="sourceTitle">
+    <div class="modal-header">
+      <span class="modal-title" id="sourceTitle">Source passage</span>
+      <button class="modal-close" id="sourceClose" type="button" onclick="closeSourcePassage()" aria-label="Close source passage">✕</button>
+    </div>
+    <div class="modal-body">
+      <p id="sourceExcerpt" style="white-space:pre-wrap;line-height:1.65;color:var(--text);"></p>
+      <p style="font-size:12px;color:var(--muted);margin-top:12px;">This text was extracted from your uploaded PDF. Check the original page before relying on it.</p>
+    </div>
+  </section>
+</div>
 
 <!-- ── RISK ANALYSER MODAL ───────────────── -->
 <div class="modal-overlay" id="riskModal">

@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field, field_validator
-from typing import List, Optional
+from typing import List, Optional, Union
 
 JURISDICTIONS = ["Nigeria", "United Kingdom", "United States", "Canada", "Australia", "General"]
 
@@ -16,9 +16,15 @@ class AskRequest(BaseModel):
             raise ValueError("Unsupported jurisdiction.")
         return value
 
+class SourceReference(BaseModel):
+    label: str
+    document_id: Optional[str] = None
+    page: Optional[int] = None
+    excerpt: str
+
 class AskResponse(BaseModel):
     answer: str
-    sources: List[str]
+    sources: List[Union[SourceReference, str]]
     intent_score: float = 0.0
     confidence: str = "Medium"
 

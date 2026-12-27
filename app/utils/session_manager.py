@@ -39,7 +39,8 @@ def get_history(session_id: str, owner_id: str):
             .all()
         )
 
-        return [{"role": m.role, "content": m.content} for m in messages]
+        return [{"role": m.role, "content": m.content,
+                 "sources": json.loads(m.sources or "[]")} for m in messages]
 
 
 def get_session_messages(session_id: str, owner_id: str):

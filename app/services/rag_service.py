@@ -21,6 +21,7 @@ from typing import List, Dict, Any, Optional
 from dotenv import load_dotenv
 
 import hashlib
+import json
 import os
 import re
 import uuid
@@ -541,7 +542,7 @@ User:
                     text = re.sub(r"(\*\*|\*|#{1,6}\s*)", "", text)
                     yield text
             if sources:
-                yield "\n\nSources: " + "; ".join(sources)
+                yield "\n\nSource references: " + json.dumps(sources)
             return
 
         # Fallback
