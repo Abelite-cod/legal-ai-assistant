@@ -139,6 +139,10 @@ body {
   white-space: nowrap;
 }
 .doc-pill.visible { display: inline-flex; align-items: center; gap: 4px; }
+.doc-pill-name { max-width: 130px; overflow: hidden; text-overflow: ellipsis; }
+.doc-clear { border: 0; background: transparent; color: inherit; cursor: pointer; font-size: 16px; line-height: 1; padding: 3px; }
+.response-copy { margin-top: 8px; border: 1px solid var(--border); background: transparent; color: var(--muted); border-radius: 7px; padding: 5px 9px; font-size: 12px; cursor: pointer; }
+.response-copy:hover, .doc-clear:hover { color: var(--text); }
 
 /* ── OVERLAY ─────────────────────────────── */
 .overlay {
@@ -879,7 +883,7 @@ body { background: var(--bg); color: var(--text); }
       </div>
     </div>
     <div style="display:flex;align-items:center;gap:8px;">
-      <span class="doc-pill" id="docPill">📄 Doc ready</span>
+      <span class="doc-pill" id="docPill"><span class="doc-pill-name" id="docPillName">Document</span><button class="doc-clear" type="button" onclick="clearActiveDocument()" title="Stop using selected document" aria-label="Remove active document">×</button></span>
       <button class="menu-btn" id="authAction" onclick="handleAuthAction()" title="Sign in" aria-label="Sign in" style="font-size:12px;min-width:auto;padding:8px;">Sign in</button>
       <button class="new-chat-btn" onclick="createNewChat()" title="New chat">✏️ New Chat</button>
     </div>
@@ -1072,6 +1076,22 @@ let busy = false;
 let attachOpen = false;
 let currentDocumentId = sessionStorage.getItem(documentStorageKey()) || "";
 
+function updateDocumentPill(name = "") {
+  const pill = document.getElementById("docPill");
+  const label = document.getElementById("docPillName");
+  label.textContent = name ? `📄 ${name}` : "📄 Document selected";
+  pill.title = name || "Selected document";
+  pill.classList.toggle("visible", Boolean(currentDocumentId));
+}
+
+function clearActiveDocument() {
+  currentDocumentId = "";
+  sessionStorage.removeItem(documentStorageKey());
+  updateDocumentPill();
+  refreshDocuments();
+}
+updateDocumentPill();
+
 // Start each full page load on a fresh chat; saved conversations stay in the drawer.
 renderSessions();
 currentId = "c_" + Date.now();
@@ -1100,6 +1120,8 @@ async function refreshDocuments() {
     if (!response.ok) return;
     const data = await response.json();
     list.replaceChildren();
+    const active = (data.documents || []).find(doc => doc.id === currentDocumentId);
+    updateDocumentPill(active?.filename || "");
     for (const doc of data.documents || []) {
       const row = document.createElement("div");
       row.style.cssText = "display:flex;align-items:center;gap:4px;";
@@ -1111,6 +1133,7 @@ async function refreshDocuments() {
       select.onclick = () => {
         currentDocumentId = doc.id;
         sessionStorage.setItem(documentStorageKey(), currentDocumentId);
+        updateDocumentPill(doc.filename);
         refreshDocuments();
         closeDrawer();
       };
@@ -1126,6 +1149,7 @@ async function refreshDocuments() {
           if (currentDocumentId === doc.id) {
             currentDocumentId = "";
             sessionStorage.removeItem(documentStorageKey());
+            updateDocumentPill();
           }
           refreshDocuments();
         }
@@ -1278,11 +1302,11 @@ function renderMessages() {
               <div class="qa-desc">What are my rights if I was fired unfairly?</div>
             </div>
           </div>
-          <div class="quick-action" onclick="useQuick(this)">
+          <div class="quick-action" role="button" tabindex="0" onclick="document.getElementById('pdfInput').click()" onkeydown="if(event.key === 'Enter' || event.key === ' ') { event.preventDefault(); this.click(); }">
             <div class="qa-icon">📄</div>
             <div class="qa-text">
               <div class="qa-title">Analyse a contract</div>
-              <div class="qa-desc">Upload a PDF and ask questions about it</div>
+              <div class="qa-desc">Choose a PDF to ask questions about it</div>
             </div>
           </div>
           <div class="quick-action" onclick="useQuick(this)">
@@ -1343,6 +1367,7 @@ function appendMsg(role, text, sources = [], save_ = true) {
       src.textContent = `📄 Sources: ${sources.join(", ")}`;
       content.appendChild(src);
     }
+    addResponseCopy(content, text);
 
     row.appendChild(avatar);
     row.appendChild(content);
@@ -1359,6 +1384,24 @@ function appendMsg(role, text, sources = [], save_ = true) {
   }
 
   area.scrollTop = area.scrollHeight;
+}
+
+function addResponseCopy(content, text) {
+  if (!text) return;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "response-copy";
+  button.textContent = "Copy response";
+  button.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      button.textContent = "Copied";
+    } catch (_) {
+      button.textContent = "Copy unavailable";
+    }
+    setTimeout(() => { button.textContent = "Copy response"; }, 2000);
+  };
+  content.appendChild(button);
 }
 
 // ── TYPING INDICATOR ──────────────────────────────────────────
@@ -1485,6 +1528,7 @@ async function sendMessage() {
               sourceTag.textContent = `📄 Sources: ${payload.sources.join(", ")}`;
               content.appendChild(sourceTag);
             }
+            addResponseCopy(content, fullText);
             // Save to local storage
             if (currentId) {
               chats[currentId].messages.push({ role: "bot", text: fullText, sources: payload.sources || [] });
@@ -1519,7 +1563,6 @@ async function handleFileSelect(event) {
 
 async function uploadPDF(file) {
   const bar = document.getElementById("uploadBar");
-  const pill = document.getElementById("docPill");
 
   bar.className = "upload-bar loading";
   bar.textContent = "⏳ Indexing " + file.name + "…";
@@ -1541,10 +1584,10 @@ async function uploadPDF(file) {
     const uploaded = await res.json();
     currentDocumentId = uploaded.document_id;
     sessionStorage.setItem(documentStorageKey(), currentDocumentId);
+    updateDocumentPill(file.name);
     await refreshDocuments();
     bar.className = "upload-bar success";
     bar.textContent = "✅ " + file.name + " ready";
-    pill.classList.add("visible");
 
     appendMsg("bot", `📄 "${file.name}" uploaded and indexed. You can now ask questions about it.`);
 
