@@ -3,6 +3,7 @@ from app.services.context_builder import build_context
 from app.storage.vector_db import load_vectorstore
 from app.storage.pdf_storage import store_pdf
 from app.services.intent_classifier import classify_intent
+from app.services.legal_guidance import legal_answer_rules, serious_crime_interim_guidance
 from app.services.query_rewriter import rewrite_query
 
 from langchain_google_genai import ChatGoogleGenerativeAI
@@ -128,17 +129,10 @@ def handle_conversation(intent: str, question: str) -> Optional[str]:
 # -------------------------
 def handle_legal_reasoning(llm, question: str, history: str = "", jurisdiction: str = "General") -> str:
     today = _dt.date.today().strftime("%A, %B %d, %Y")
-    jurisdiction_note = f" The selected jurisdiction is {jurisdiction}." if jurisdiction != "General" else ""
-    prompt = f"""You are a senior legal assistant. Today's date is {today}.{jurisdiction_note}
+    prompt = f"""You are a legal information assistant. Today's date is {today}.
 
 Rules:
-- Be clear and structured with numbered steps where appropriate
-- Do not repeat phrases
-- Do not use markdown symbols (*, #)
-- Be concise and practical
-- Do not invent case names, statutory sections, quotations, or citations. If authoritative sources are unavailable, say so and answer cautiously.
-- This answer path has no retrieved authoritative legal materials. Do not give statute section numbers, case citations, or quotations as verified law; explain when a current authority lookup is needed.
-- This is general legal information, not legal advice. Recommend consulting a qualified lawyer for decisions.
+{legal_answer_rules(jurisdiction)}
 
 Conversation:
 {history}
@@ -349,6 +343,17 @@ class GeminiRAGService:
             self._cache_set(key, result)
             return result
 
+        interim_guidance = serious_crime_interim_guidance(question + "\n" + conversation_text, jurisdiction)
+        if interim_guidance:
+            result = {
+                "answer": self.post_process_answer(interim_guidance, intent),
+                "sources": [],
+                "intent_score": 0.95,
+                "confidence": "Low",
+            }
+            self._cache_set(key, result)
+            return result
+
         # -------------------------
         # LEGAL REASONING
         # -------------------------
@@ -480,20 +485,20 @@ Question:
             yield convo_reply
             return
 
+        interim_guidance = serious_crime_interim_guidance(
+            question + "\n" + conversation_text, jurisdiction
+        )
+        if interim_guidance:
+            yield UNVERIFIED_LEGAL_SOURCE_NOTICE + "\n\n" + interim_guidance
+            return
+
         # Legal reasoning — stream via Gemini
         if intent in ["legal_question", "emotional_distress"]:
             today = _dt.date.today().strftime("%A, %B %d, %Y")
-            jurisdiction_note = f" Apply {jurisdiction} law and cite relevant {jurisdiction} legislation where applicable." if jurisdiction != "General" else ""
-            prompt = f"""You are a senior legal assistant. Today's date is {today}.{jurisdiction_note}
+            prompt = f"""You are a legal information assistant. Today's date is {today}.
 
 Rules:
-- Be clear and structured
-- Use numbered lists where appropriate
-- Do not use markdown symbols (*, #)
-- Be concise and practical
-- Do not invent legal authorities, quotations, or citations. State when authoritative sources are unavailable.
-- This answer path has no retrieved authoritative legal materials. Do not give statute section numbers, case citations, or quotations as verified law; explain when a current authority lookup is needed.
-- This is general legal information, not legal advice. Recommend consulting a qualified lawyer for decisions.
+{legal_answer_rules(jurisdiction)}
 
 Conversation:
 {conversation_text}
